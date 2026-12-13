@@ -1,0 +1,61 @@
+name: Portfolio project-card visual acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/project-card-layout-acceptance.yml
+      - scripts/verify-project-card-layout.mjs
+      - components/project-card.tsx
+      - components/projects-explorer.tsx
+      - components/locale-catalog-explorer.tsx
+      - styles/project-cards-compact.css
+      - app/layout.tsx
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Reproducible install and production build
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        env:
+          PORTFOLIO_LAUNCH_APPROVED: 'false'
+          PORTFOLIO_STUDIO_ENABLED: 'false'
+          PORTFOLIO_CONTACT_ENABLED: 'false'
+      - name: Install dedicated browser test runtime
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/portfolio-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/portfolio-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Start production Next.js preview
+        shell: bash
+        run: |
+          PORT=3187 npm run start >/tmp/portfolio-card-next.log 2>&1 &
+          for attempt in $(seq 1 35); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:3187/; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/portfolio-card-next.log
+          exit 1
+      - name: Assert responsive lead, compact cards, links and filtered catalog
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/portfolio-browser/node_modules/playwright/index.mjs
+          CARD_LAYOUT_URL: http://127.0.0.1:3187
+        run: node scripts/verify-project-card-layout.mjs
+      - name: Save layout screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-project-cards
+          path: card-layout-evidence/
+          if-no-files-found: ignore
+          retention-days: 5
