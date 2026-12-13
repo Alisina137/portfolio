@@ -1,8 +1,8 @@
 # Alisina — Software Engineer & Product Builder
 
-A dark-first editorial personal portfolio built using the approved **Product Specification v1.0** and **Software Development Workflow V5**.
+A dark-first editorial personal portfolio built using the approved **Product Specification v1.0** and **Software Development Workflow v10**.
 
-**Current milestone:** Phase 20 — professional availability & opportunity fit. All twenty implementation phases have source changes, but owner-reviewed content, genuine contact details, localization signoff, real-device acceptance, and public search-index launch approval remain separate. The existing Netlify-hosted preview is not an approved public launch. The development preview deliberately remains `noindex,nofollow` until the P05 launch gates and owner content approval pass.
+**Current milestone:** Phase 20 — professional availability & opportunity fit. All twenty implementation phases have source changes, but owner-reviewed content, genuine contact details, localization signoff, real-device acceptance, and public search-index launch approval remain separate. The Render-hosted preview is the current online review deployment; Netlify is retained as fallback. This is not an approved public search-index launch. The development preview deliberately remains `noindex,nofollow` until the P05 launch gates and owner content approval pass.
 
 ## Routes and content
 
@@ -134,9 +134,11 @@ Case studies now use an alternating **feature → concept visual** story layout,
 Verify with `npm test` and `npm run check:locales`. A real Next.js build, rendered mobile/desktop inspection and usability audit must still pass after pulling on a machine with dependencies installed.
 
 
-## Netlify GitHub-connected deployment
+## Render GitHub-connected deployment — primary review host
 
-Netlify is configured for the Next.js App Router in `netlify.toml`: `npm run build` / `.next` / Node 24. **Connecting a personal Netlify account and GitHub repository is an owner action**; this repo alone does not create an internet deployment. Import `Alisina137/portfolio` into Netlify, deploy from `main`, and Netlify will automatically rebuild when changes are merged to `main`. Keep `PORTFOLIO_LAUNCH_APPROVED=false` while the owner review and live acceptance in P05 are outstanding. After receiving Netlify's actual HTTPS URL, configure `NEXT_PUBLIC_SITE_URL` with that origin in Netlify's environment variables and redeploy. Detailed steps and preview QA: [Netlify deployment guide](docs/NETLIFY-DEPLOYMENT.md).
+The current primary browser-review deployment is a **Next.js SSR Web Service on Render** at https://alisina-portfolio.onrender.com, connected directly to `Alisina137/portfolio` `main`. Render uses Node 24, `npm ci && npm run build` and `npm run start` with `NEXT_PUBLIC_SITE_URL=https://alisina-portfolio.onrender.com`. The committed `package-lock.json` makes installs reproducible; CI and Render automatically rebuild the site from integrated source updates. The free Web Service may spin down when idle. The website has no persistent database, no separate API deployment, and no mobile/EAS release.
+
+**The Netlify site is retained as a fallback, not deleted or redirected.** The Render preview intentionally remains `noindex,nofollow`, and Studio, contact provider and locale publication remain off until independently approved. Details: [Render deployment & recovery](docs/RENDER-DEPLOYMENT.md). The earlier setup reference is preserved in [Netlify deployment guide](docs/NETLIFY-DEPLOYMENT.md).
 
 ## Phase 20 — professional opportunities / availability (owner reviewed)
 

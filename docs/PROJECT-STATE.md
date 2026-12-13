@@ -1,6 +1,6 @@
 # Portfolio project state
 
-**Source of truth:** Alisina Portfolio Product Specification v1.0 (14 Nov 2026) and Software Development Workflow V5.  
+**Source of truth:** Alisina Portfolio Product Specification v1.0 (14 Nov 2026) and Software Development Workflow v10 (migration policy applies to existing portfolio).  
 **Repo:** https://github.com/Alisina137/portfolio (`main`); browser/pull instructions in README.  
 **Stack:** Next.js 16.3.5 App Router / React 19 / TypeScript / plain CSS design tokens. No database, auth or paid backend.
 
@@ -117,3 +117,7 @@ Replaced inconsistent platform-only English font fallbacks with self-hosted **Ma
 ## Phase 20 — Professional availability & opportunity fit (16 November 2026)
 
 **IMPLEMENTED IN SOURCE / OWNER AVAILABILITY REVIEW & LIVE QA PENDING.** Added a professional `/availability` page and Home preview showing evidence-backed engineering fit with an explicit, honest status gate. Current status remains **not publicly confirmed**, rather than asserting an opening or fixed hiring availability; `content/availability.json` holds only owner-pending empty preferences. Future owner-approved statuses may specify full-time, part-time, contract, internship, remote/hybrid/on-site and geographical scope; publication requires actual owner review and an expiry no more than 90 days after review. Expired or unreviewed facts automatically hide. Authenticated Owner Studio now proposes edited availability as a draft GitHub PR. About, Contact, footer, OG, sitemap, light/dark/RTL, and draft Dari/Pashto routes are wired, with current locale/SEO launch gates unchanged. This phase builds upon the Phase 19 Contact Hub instead of introducing a second contact/booking API. See `docs/PHASE-20.md`. Real Netlify device QA and owner signoff are still separate.
+
+## Render migration — primary hosted review endpoint (13 December 2026)
+
+**Render Web Service is live:** `alisina-portfolio`, ID `srv-dcfcc0a9lscs738frk70`, Frankfurt, free plan, URL https://alisina-portfolio.onrender.com, GitHub `main` auto-deploy. This Next.js 16 SSR portfolio needs one Web Service (including built-in route handlers), **no Neon database**, **no additional backend** and **no Android/EAS**. Node 24; build `npm ci && npm run build`; start `npm run start`. Render environment holds `NEXT_PUBLIC_SITE_URL` pointing to its own HTTPS origin; all owner launch/Studio/contact/locale gates stay false. Initial npm ci deployment failed without lockfile; a one-off GitHub Actions workflow generated a real `package-lock.json` and verified `npm ci` (commit `4ed7433b94fccbe5222b601e05a7ea5441a0136c`). Render deploy `dep-dcfcd2h5efls73ej52jg` then built, started and reached **live** state on that revision; the public route smoke is independently checked by `.github/workflows/render-hosted-smoke.yml`. The previous Netlify `https://ali137-portfolio.netlify.app` remains unmodified as fallback, not a migration blocker or DNS cutover. This is a review deployment, not content/public-search approval. See `docs/RENDER-DEPLOYMENT.md`.

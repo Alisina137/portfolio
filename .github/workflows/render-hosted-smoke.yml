@@ -1,0 +1,32 @@
+# One-shot independent HTTP smoke for the Render transition. Reusable manually.
+name: Portfolio Render hosted HTTP smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/render-hosted-smoke.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hosted-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify real Render endpoints, noindex and 404 behavior
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3 4 5 6 7 8; do
+            echo "Render preview HTTP smoke, attempt ${attempt}/8"
+            if node scripts/smoke-deployed.mjs --url=https://alisina-portfolio.onrender.com --mode=preview; then
+              echo "Render preview HTTP checks successful"
+              exit 0
+            fi
+            if [[ "$attempt" != "8" ]]; then sleep 15; fi
+          done
+          exit 1

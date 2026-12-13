@@ -25,7 +25,7 @@ These settings preserve the deliberately noindex preview. Direct email, résumé
 
 ## Build remediation
 
-The initial Render service deploy `dep-dcfcc129lscs738frmbg` failed because the repository did not contain a `package-lock.json` although the Render build correctly used `npm ci`. The one-shot `.github/workflows/lockfile-bootstrap.yml` is intended to generate and commit a real npm lockfile through trusted GitHub Actions, where npm registry access is available. Follow its result and confirm the lockfile and Render deploy succeed. Do not replace `npm ci` with unpinned `npm install` for ongoing deploys.
+The initial Render service deploy `dep-dcfcc129lscs738frmbg` failed because the repository did not contain a `package-lock.json` although the Render build correctly used `npm ci`. GitHub Actions workflow `.github/workflows/lockfile-bootstrap.yml` generated and committed a valid npm lockfile in `4ed7433b94fccbe5222b601e05a7ea5441a0136c`, and verified a clean `npm ci` install. Render deploy `dep-dcfcd2h5efls73ej52jg` compiled Next.js 16.3.5, passed TypeScript, started on Render port 10000 and reached **live** state at the URL above. Independent HTTP route verification is provided by `.github/workflows/render-hosted-smoke.yml`. Do not replace `npm ci` with unpinned `npm install` for ongoing deploys.
 
 ## Review and rollback
 
