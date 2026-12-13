@@ -6,6 +6,13 @@ on:
       - .github/workflows/project-card-layout-acceptance.yml
       - scripts/verify-project-card-layout.mjs
       - components/project-card.tsx
+      - components/portfolio-landing.tsx
+      - components/card-carousel.tsx
+      - components/site-header.tsx
+      - components/site-footer.tsx
+      - app/page.tsx
+      - styles/portfolio-landing.css
+      - tests/landing-architecture.test.mjs
       - components/projects-explorer.tsx
       - components/locale-catalog-explorer.tsx
       - styles/project-cards-compact.css
