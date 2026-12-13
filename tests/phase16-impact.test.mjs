@@ -40,14 +40,15 @@ test("Measurable claims require owner approval, independent source review and sa
 });
 test("Home, About, route, nav and SEO are connected across supported languages",()=>{
  const home=read("app/page.tsx"),about=read("app/about/page.tsx"),l=read("components/locale-public-pages.tsx");
- assert.ok(home.includes("<ImpactPreview />"));
- assert.ok(l.includes("<ImpactPreview locale={locale} />"));
+ assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+ assert.ok(read("components/portfolio-landing.tsx").includes("getImpactHighlights(locale"));
+ assert.ok(l.includes("<PortfolioLanding locale={locale}/>"));
  assert.ok(about.includes('href="/impact"'));
  assert.ok(l.includes('projectHref(locale,"/impact")'));
  assert.ok(read("app/impact/page.tsx").includes("createPageMetadata("));
  assert.ok(read("app/impact/opengraph-image.tsx").includes("renderOgCard("));
- assert.ok(read("components/site-header.tsx").includes('href: "/impact"'));
- assert.ok(read("components/site-footer.tsx").includes('path("/impact")'));
+ assert.ok(read("components/site-header.tsx").includes('hash: "#proof"'));
+ assert.ok(read("components/site-footer.tsx").includes('home+"#proof"'));
  assert.ok(read("app/[locale]/[[...path]]/page.tsx").includes("pathname === '/impact'"));
  assert.ok(read("lib/i18n-core.mjs").includes("path === '/impact'"));
  assert.ok(read("app/sitemap.ts").includes('"/impact"'));
@@ -81,7 +82,7 @@ test("Impact cards and data displays are responsive and accessible",()=>{
  for(const token of ["--type-page","--type-body","--type-section","--type-card","--focus","--border"])assert.ok(css.includes(token),token);
  for(const token of ["@media(max-width:970px)","@media(max-width:750px)","@media(max-width:540px)","@media(prefers-reduced-motion:reduce)",'html[dir="rtl"]',":focus-visible"])assert.ok(css.includes(token),token);
  assert.ok(css.includes("max-width:1720px"));
- assert.ok(read("components/site-header.tsx").includes("window.innerWidth >= 1721"));
+ assert.ok(read("styles/portfolio-landing.css").includes("@media(max-width:850px)"));
 });
 test("CI guards reject unsourced outcomes or dishonest repository highlights",()=>{
  const output=execFileSync(process.execPath,["scripts/check-impact.mjs"],{encoding:"utf8"});

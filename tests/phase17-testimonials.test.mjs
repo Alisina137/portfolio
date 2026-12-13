@@ -51,14 +51,15 @@ test("Client projection includes only display fields and removes duplicate IDs",
 });
 test("Navigation, home, about, locales, metadata, sitemap and typography connect",()=>{
  const home=read("app/page.tsx"),about=read("app/about/page.tsx"),locale=read("components/locale-public-pages.tsx");
- assert.ok(home.includes("<TestimonialsPreview />"));
- assert.ok(locale.includes("<TestimonialsPreview locale={locale} />"));
+ assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+ assert.ok(read("components/portfolio-landing.tsx").includes("testimonials.length>0"));
+ assert.ok(locale.includes("<PortfolioLanding locale={locale}/>"));
  assert.ok(about.includes('href="/testimonials"'));
  assert.ok(locale.includes('projectHref(locale,"/testimonials")'));
  assert.ok(read("app/testimonials/page.tsx").includes('pathname: "/testimonials"'));
  assert.ok(read("app/testimonials/opengraph-image.tsx").includes("renderOgCard("));
- assert.ok(read("components/site-header.tsx").includes('href: "/testimonials"'));
- assert.ok(read("components/site-footer.tsx").includes('path("/testimonials")'));
+ assert.ok(!read("components/site-header.tsx").includes('href: "/testimonials"'));
+ assert.ok(read("components/portfolio-landing.tsx").includes('id="testimonials"'));
  assert.ok(read("app/[locale]/[[...path]]/page.tsx").includes("pathname === '/testimonials'"));
  assert.ok(read("lib/i18n-core.mjs").includes("path === '/testimonials'"));
  assert.ok(read("app/sitemap.ts").includes('"/testimonials"'));

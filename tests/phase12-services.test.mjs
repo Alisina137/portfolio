@@ -29,12 +29,12 @@ test("P12 Home preview, full Services route, and case-study links are wired",()=
   assert.ok(component.includes('href={localizePath(locale,"/services")}'));
   assert.ok(component.includes('href={localizePath(locale,"/contact")}'));
   assert.ok(component.includes('aria-labelledby={id + "-title"}'));
-  assert.ok(read("app/page.tsx").includes('<ServicesSection variant="preview"'));
+  assert.ok(read("components/portfolio-landing.tsx").includes('getServices(locale,"full")'));
   assert.ok(read("app/services/page.tsx").includes("<ServicesPageView"));
   assert.ok(read("app/about/page.tsx").includes('href="/services"'));
-  assert.ok(read("components/site-footer.tsx").includes('path("/services")'));
-  assert.ok(read("components/site-header.tsx").includes('href: "/services"'));
-  assert.ok(read("components/locale-public-pages.tsx").includes('<ServicesSection locale={locale} variant="preview"'));
+  assert.ok(read("components/site-footer.tsx").includes('home+"#expertise"'));
+  assert.ok(read("components/site-header.tsx").includes('hash: "#expertise"'));
+  assert.ok(read("components/locale-public-pages.tsx").includes('<PortfolioLanding locale={locale}/>'));
 });
 
 test("Localized Services routes and metadata respect existing approval gates",()=>{
@@ -80,6 +80,6 @@ test("Services CSS supports tablet menu, RTL, accessibility and reduced motion",
   assert.ok(css.includes("@media(prefers-reduced-motion:reduce)"));
   assert.ok(css.includes('html[dir="rtl"]'));
   assert.ok(css.includes("overscroll-behavior:contain"));
-  assert.ok(read("components/site-header.tsx").includes("window.innerWidth >= 1721"));
+  assert.ok(read("styles/portfolio-landing.css").includes("@media(max-width:850px)"));
   assert.doesNotMatch(css,/https?:\/\//);
 });

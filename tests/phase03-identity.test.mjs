@@ -63,9 +63,9 @@ test('P03 About and Contact routes contain real sections and project-linked capa
 test('P03 navigation is complete, résumé/contact conditional, and all three primary journeys connect',()=>{
   const header=read('../components/site-header.tsx');const footer=read('../components/site-footer.tsx');
   const home=read('../app/page.tsx');const casePage=read('../app/projects/[slug]/page.tsx');const layout=read('../app/layout.tsx');
-  for(const route of ['/', '/projects', '/about', '/contact']) assert.ok(header.includes(`href: "${route}"`));
+  for(const id of ["#selected-work","#expertise","#about","#proof","#contact"]) assert.ok(header.includes('hash: "'+id+'"'),id);
   assert.match(header,/resumeHref &&/);assert.match(footer,/resume &&/);
-  assert.match(home,/href="\/contact"/);assert.match(home,/href="\/about"/);
+  assert.match(home,/PortfolioLanding/);const landing=read("../components/portfolio-landing.tsx");assert.match(landing,/id="about"/);assert.match(landing,/id="contact"/);assert.match(landing,/href=\{path\("\/contact"\)\}/);
   assert.match(casePage,/href="\/contact"/);
   assert.match(layout,/getPublicIdentity\(\)/);
   assert.doesNotMatch(header,/href: "\/writing"/);

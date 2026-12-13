@@ -18,12 +18,13 @@ test("Phase 09 categories use actual project technologies and distinguish site d
 
 test("Phase 09 is present in English, Dari and Pashto Home and About", () => {
   const home=read("app/page.tsx"), about=read("app/about/page.tsx"), localized=read("components/locale-public-pages.tsx");
-  assert.ok(home.includes('<SkillsSection variant="home"'));
+  assert.ok(home.includes('<PortfolioLanding locale="en" />'));
+  assert.ok(read("components/portfolio-landing.tsx").includes("getSkillGroups()"));
   assert.ok(about.includes('<SkillsSection locale="en" variant="about"'));
-  assert.ok(localized.includes('<SkillsSection locale={locale} variant="home"'));
+  assert.ok(localized.includes('<PortfolioLanding locale={locale}/>'));
   assert.ok(localized.includes('<SkillsSection locale={locale} variant="about"'));
-  assert.ok(read("components/site-header.tsx").includes('href: "/#skills"'));
-  assert.ok(read("components/site-footer.tsx").includes('path("/#skills")'));
+  assert.ok(read("components/portfolio-landing.tsx").includes('id="skills"'));
+  assert.ok(read("components/site-footer.tsx").includes('home+"#expertise"'));
 });
 
 test("Evidence controls link to real case studies or portfolio source", () => {

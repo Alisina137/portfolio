@@ -86,7 +86,8 @@ test("Full article reads include reading progress, active section navigation and
 });
 test("Home, About, Studio, responsive CSS and publication gate are consistent",()=>{
  const home=read("app/page.tsx"),about=read("app/about/page.tsx"),editor=read("components/studio-editor.tsx");
- assert.ok(home.includes("<WritingPreview />"));
+ assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+ assert.ok(read("components/portfolio-landing.tsx").includes("writing.length>1"));
  assert.ok(about.includes("writingIsLive() &&"));
  assert.ok(editor.includes("<StudioWritingPreview"));
  assert.ok(read("app/layout.tsx").includes("styles/phase18.css"));

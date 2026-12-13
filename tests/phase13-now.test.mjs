@@ -33,7 +33,8 @@ test("Phase 13 projects, roadmap review notes and technical themes derive from p
 test("Home preview, full interactive Now route and related case-study links are wired",()=>{
   const home=read("app/page.tsx"),about=read("app/about/page.tsx"),components=read("components/now-section.tsx");
   const explorer=read("components/now-explorer.tsx");
-  assert.ok(home.includes("<NowPreview />"));
+  assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+  assert.ok(read("components/portfolio-landing.tsx").includes("getNowFocus(locale)"));
   assert.ok(about.includes('href="/now"'));
   assert.ok(components.includes('getFeaturedNowProjects(locale)'));
   assert.ok(components.includes('getNowProjects(locale)'));
@@ -56,10 +57,10 @@ test("Now route is exposed safely in English and guarded in Dari/Pashto",()=>{
   assert.ok(router.includes("<NowPageView locale={locale}"));
   assert.ok(router.includes("localePubliclyVisible(locale)"));
   assert.ok(read("lib/i18n-core.mjs").includes("path === '/now'"));
-  assert.ok(read("components/site-footer.tsx").includes('path("/now")'));
-  assert.ok(read("components/site-header.tsx").includes('href: "/now"'));
+  assert.ok(read("components/portfolio-landing.tsx").includes('id="now"'));
+  assert.ok(read("components/site-header.tsx").includes('hash: "#proof"'));
   assert.ok(read("app/sitemap.ts").includes('"/now"'));
-  assert.ok(read("components/locale-public-pages.tsx").includes('<NowPreview locale={locale}'));
+  assert.ok(read("components/locale-public-pages.tsx").includes('<PortfolioLanding locale={locale}/>'));
   assert.ok(read("lib/i18n.ts").includes("englishNow"));
   assert.ok(read("scripts/check-locales.mjs").includes("read('content/now.json')"));
   for(const locale of ["fa","ps"]){
@@ -76,7 +77,7 @@ test("Now UI is responsive, accessible and follows the existing typography and c
   assert.ok(read("app/layout.tsx").includes("styles/phase13.css"));
   for(const token of ["--type-page","--type-section","--type-body","--type-small","--type-card","--border"])assert.ok(css.includes(token),token);
   for(const marker of ["@media(max-width:1100px)","@media(max-width:800px)","@media(max-width:680px)","@media(prefers-reduced-motion:reduce)",'html[dir="rtl"]',":focus-visible"])assert.ok(css.includes(marker),marker);
-  assert.ok(read("components/site-header.tsx").includes("window.innerWidth >= 1721"));
+  assert.ok(read("styles/portfolio-landing.css").includes("@media(max-width:850px)"));
   assert.ok(read("styles/phase12.css").includes("@media(min-width:1051px) and (max-width:1500px)"));
   assert.ok(!css.includes("https://"));
 });

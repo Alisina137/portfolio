@@ -40,9 +40,10 @@ test("Home/linked About pages show a real experience timeline and working native
   const home = read("app/page.tsx");
   const about = read("app/about/page.tsx");
   const translated = read("components/locale-public-pages.tsx");
-  assert.ok(home.includes('<ExperienceTimeline variant="home"'));
+  assert.ok(home.includes('<PortfolioLanding locale="en" />'));
+  assert.ok(read("components/portfolio-landing.tsx").includes("Independent product work"));
   assert.ok(about.includes('<ExperienceTimeline locale="en" variant="about"'));
-  assert.ok(translated.includes('<ExperienceTimeline locale={locale} variant="home"'));
+  assert.ok(translated.includes('<PortfolioLanding locale={locale}/>'));
   assert.ok(translated.includes('<ExperienceTimeline locale={locale} variant="about"'));
   const ui=read("components/experience-timeline.tsx");
   for(const txt of ['<details','<summary','<ol','<h3','getApprovedEmployment()', 'getIndependentWork(locale, variant)','caseStudy.features.slice', 'caseStudy.technicalNotes.slice','"experience-about"','"experience"']) {
@@ -50,8 +51,8 @@ test("Home/linked About pages show a real experience timeline and working native
   }
   assert.ok(ui.includes('localizePath(locale, "/projects/" + project.slug)'));
   assert.ok(ui.includes('localizePath(locale,"/about")+"#experience-about"'));
-  assert.ok(read("components/site-header.tsx").includes('href: "/#experience"'));
-  assert.ok(read("components/site-footer.tsx").includes('path("/#experience")'));
+  assert.ok(read("components/site-header.tsx").includes('hash: "#about"'));
+  assert.ok(read("components/site-footer.tsx").includes('home+"#about"'));
 });
 
 test("Experience translations retain strict pending release gates and track new source records", () => {
@@ -79,7 +80,7 @@ test("Experience design is responsive, keyboard accessible and preserves reduced
   assert.ok(css.includes("@media (prefers-reduced-motion:reduce)"));
   assert.ok(css.includes("@media (min-width:768px) and (max-width:1050px)"));
   // Phase 13 adds a Now nav entry, so compact-menu threshold moves to 1501px.
-  assert.ok(read("components/site-header.tsx").includes("window.innerWidth >= 1721"));
+  assert.ok(read("styles/portfolio-landing.css").includes("@media(max-width:850px)"));
   assert.ok(read("styles/phase12.css").includes("@media(min-width:1051px) and (max-width:1500px)"));
   assert.doesNotMatch(css, /https?:\/\//);
 });

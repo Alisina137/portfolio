@@ -55,13 +55,14 @@ test("Certificates and training fail closed and unsafe links never surface", () 
 
 test("Education is visible on English and localized Home and About with correct anchors", () => {
   const home=read("app/page.tsx"),about=read("app/about/page.tsx"),intl=read("components/locale-public-pages.tsx");
-  assert.ok(home.includes('<EducationSection variant="home"'));
+  assert.ok(home.includes('<PortfolioLanding locale="en" />'));
+  assert.ok(read("components/portfolio-landing.tsx").includes("qualifications.education.length>0"));
   assert.ok(about.includes('<EducationSection locale="en" variant="about"'));
-  assert.ok(intl.includes('<EducationSection locale={locale} variant="home"'));
+  assert.ok(intl.includes('<PortfolioLanding locale={locale}/>'));
   assert.ok(intl.includes('<EducationSection locale={locale} variant="about"'));
   const ui=read("components/education-section.tsx");
   for (const expected of ['<section','<article','<ol','<ul','localizePath(locale, "/projects/" + project.slug)','variant === "home"','getPublicQualifications()','getReviewedAcademicProjects']) assert.ok(ui.includes(expected),expected);
-  assert.ok(read("components/site-footer.tsx").includes('path("/about") + "#education"'));
+  assert.ok(read("components/site-footer.tsx").includes('home+"#about"'));
   assert.ok(!about.includes('className="about-education"'));
 });
 

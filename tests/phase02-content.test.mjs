@@ -38,8 +38,8 @@ test('P02 route files retain complete catalog, case page, 404 and gallery flow',
   assert.match(detail,/getRelatedProjects/);
   assert.match(gallery,/showModal\(\)/);
   assert.match(gallery,/Escape|ArrowRight|ArrowLeft/);
-  assert.match(header,/Projects.*\/projects/);
-  assert.match(header,/About.*\/about/);
-  assert.match(header,/Contact.*\/contact/);
+  assert.match(header,/hash: "#selected-work"/);
+  assert.match(header,/hash: "#about"/);
+  assert.match(header,/hash: "#contact"/);
   assert.doesNotMatch(header,/label: "Writing"/);
 });

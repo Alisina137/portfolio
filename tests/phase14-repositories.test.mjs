@@ -39,13 +39,14 @@ test("Home preview and dedicated interactive repository directory provide meanin
   const local=read("components/locale-public-pages.tsx");
   const section=read("components/repositories-section.tsx");
   const explorer=read("components/repository-explorer.tsx");
-  assert.ok(home.includes("<RepositoriesPreview />"));
-  assert.ok(local.includes("<RepositoriesPreview locale={locale} />"));
+  assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+  assert.ok(read("components/portfolio-landing.tsx").includes("evidence.repositories"));
+  assert.ok(local.includes("<PortfolioLanding locale={locale}/>"));
   assert.ok(read("app/repositories/page.tsx").includes("<RepositoriesPageView"));
   for(const snippet of ["getFeaturedRepositories(locale)","getRepositories(locale)","RepositoryExplorer","RepositoryGrid","localizePath(locale,\"/repositories\")"])assert.ok(section.includes(snippet),snippet);
   for(const snippet of ["useState","useMemo","type=\"search\"","aria-pressed","aria-live=\"polite\"","role=\"status\"","role=\"status\"","setKind(\"all\")","target=\"_blank\" rel=\"noopener noreferrer\"","localizePath(locale,\"/projects/\"+repo.projectSlug)"])assert.ok(explorer.includes(snippet),snippet);
-  assert.ok(read("components/site-header.tsx").includes('href: "/repositories"'));
-  assert.ok(read("components/site-footer.tsx").includes('path("/repositories")'));
+  assert.ok(read("components/site-header.tsx").includes('hash: "#selected-work"'));
+  assert.ok(read("components/site-footer.tsx").includes('home+"#selected-work"'));
   assert.ok(read("app/about/page.tsx").includes('href="/repositories"'));
 });
 
@@ -80,7 +81,7 @@ test("Repository cards are responsive, readable, keyboard-operable and reduced-m
   assert.ok(css.includes('html[dir="rtl"]'));
   assert.ok(css.includes("overscroll-behavior:contain"));
   assert.ok(css.includes(":focus-visible"));
-  assert.ok(read("components/site-header.tsx").includes("window.innerWidth >= 1721"));
+  assert.ok(read("styles/portfolio-landing.css").includes("@media(max-width:850px)"));
 });
 
 test("Repository content checker enforces full evidence coverage",()=>{
