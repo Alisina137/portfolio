@@ -11,7 +11,8 @@ test("home and catalog share exactly one lead card and compact supporting cards"
   assert.match(card, /const lead = \(context === "home" && index === 0\) \|\| featured/);
   assert.match(card, /project-card--lead" : "project-card--compact"/);
   assert.match(card, /lead \? 4 : 2/);
-  assert.match(home, /featured\.map\(\(project, idx\) => <ProjectCard/);
+  assert.match(home, /<PortfolioLanding locale="en" \/>/);
+  assert.match(read("components/portfolio-landing.tsx"), /<ProjectCard project=\{featured\}/);
   // Only the unfiltered, first featured page should emphasize the canonical first project.
   assert.match(catalog, /featured=\{index === 0 && !hasFilters && current\.page === 1\}/);
   assert.match(locale, /featured=\{i === 0 && !filtered && current\.page === 1\}/);

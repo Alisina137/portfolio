@@ -1,3 +1,4 @@
+import { PortfolioLanding } from '@/components/portfolio-landing';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
@@ -32,39 +33,9 @@ const projectHref = (locale: Locale, route: string) => localizePath(locale, rout
 const methodIds = [1, 2, 3, 4] as const;
 const focusSlugs = [ ['maktablink','bazaarlink'], ['futsal','kankorprep'], ['maktablink','amlaklink'], ['dandanlink','bazaarlink'] ];
 
+/** Shared compact landing layout; localized case pages remain available as deep links. */
 export function LocaleHome({locale}:{locale:Locale}) {
-  const u = getTranslatedUi(locale);
-  const featured = getFeaturedProjects().map(p => getTranslatedProject(locale,p));
-  return <main id="main" tabIndex={-1}>
-    <section className="hero section-pad" aria-labelledby="hero-title"><div className="hero-halo" aria-hidden="true"/>
-      <div className="container hero-inner"><div className="hero-content">
-        <div className="hero-eyebrow"><span className="eyebrow-dash"/>{u.heroEyebrow}</div>
-        <h1 id="hero-title">Alisina <span>Sarwari<span className="name-stop">.</span></span></h1>
-        <p className="hero-headline">{u.heroHeadline}</p><p className="hero-description">{u.heroIntro}</p>
-        <div className="hero-actions"><Link className="button button-primary" href={projectHref(locale,'/projects')}>{u.workCTA} <ArrowRightIcon/></Link><Link className="button button-outline" href={projectHref(locale,'/contact')}>{u.contactCTA} <ArrowRightIcon/></Link></div>
-        <div className="hero-aside"><span className="hero-aside-line"/><span>{u.heroLocation}</span></div>
-      </div><div className="hero-art" role="img" aria-label={u.heroAlt}>
-        <div className="hero-art-badge"><span className="tiny-cross">✳</span><span>{u.artBadge}</span></div>
-        <div className="hero-art-main"><span className="hero-art-crystal" aria-hidden="true"/><div className="hero-art-index">ALISINA STUDIO <span>001</span></div><div className="hero-art-letter" dir="ltr">A<span>S</span><span className="hero-art-spark">✳</span></div><div className="hero-art-rail"><span>{u.artThink}</span><span>{u.artBuild}</span></div></div>
-        <div className="hero-art-floating floating-one"><span>01</span><strong>{u.artIdeas}</strong><span className="floating-arrow">↗</span></div>
-        <div className="hero-art-floating floating-two"><span>02</span><strong>{u.artSystems}</strong><span className="floating-dot"/></div><div className="hero-art-bottom"><span>{u.artWork}</span><span>AS / 2026</span></div>
-      </div></div><div className="container hero-supplement"><span className="scroll-cue"><span aria-hidden="true">↓</span> {u.heroScroll}</span><span>PORTFOLIO / 2026</span></div>
-    </section>
-    <section className="capabilities" aria-label={u.aboutFocusLabel}><div className="container capabilities-grid">{([['capWeb','capWebInfo'],['capMobile','capMobileInfo'],['capSystems','capSystemsInfo']] as const).map(([label,detail],i) => <div className="capability" key={label}><span className="capability-number">0{i+1} /</span><div><strong>{u[label]}</strong><span>{u[detail]}</span></div></div>)}</div></section>
-    <section className="work-section section-pad" id="selected-work" aria-label={u.selectedLabel}><div className="container"><SectionHeading number="01" kicker={u.selectedLabel} title={u.selectedTitle} copy={u.selectedCopy}/><div className="projects-grid">{featured.map((p,i) => <ProjectCard project={p} locale={locale} index={i} key={p.slug} detailHref={projectHref(locale,`/projects/${p.slug}`)}/>)}</div><div className="work-note"><span className="work-note-asterisk">✳</span><p>{u.sourceNote}</p></div><div className="home-work-actions"><Link href={projectHref(locale,'/projects')} className="button button-outline">{u.allProjects} <ArrowRightIcon/></Link></div></div></section>
-    <SkillsSection locale={locale} variant="home" />
-    <ExperienceTimeline locale={locale} variant="home" />
-    <EducationSection locale={locale} variant="home" />
-    <ServicesSection locale={locale} variant="preview" />
-    <NowPreview locale={locale} />
-    <RepositoriesPreview locale={locale} />
-    <ImpactPreview locale={locale} />
-    <TestimonialsPreview locale={locale} />
-    <AvailabilityPreview locale={locale} />
-    <section className="approach-section section-pad" id="approach"><div className="container"><SectionHeading number="10" kicker={u.approachLabel} title={u.approachTitle} copy={u.approachCopy}/><div className="method-grid">{methodIds.map(i => <div className="method-card" key={i}><div className="method-top"><span>0{i}</span><span aria-hidden="true">↗</span></div><h3>{u[`method${i}`]}<span>.</span></h3><p>{u[`method${i}Desc`]}</p></div>)}</div></div></section>
-    <section className="about-band section-pad" aria-labelledby="about-preview-title"><div className="container about-band-inner"><div className="about-band-aside"><span className="section-eyebrow"><span>11</span><span className="section-eyebrow-line"/>{u.aboutPreviewLabel}</span><div className="about-symbol" aria-hidden="true">A<span>S</span><i>✳</i></div></div><div className="about-band-copy"><h2 id="about-preview-title">{u.aboutPreviewTitle}</h2><p>{u.aboutPreviewBody}</p><Link className="inline-direction" href={projectHref(locale,'/about')}>{u.moreAbout} <ArrowRightIcon width="18" height="18"/></Link><div className="about-band-signoff"><span className="signature-bar"/><span>ALISINA SARWARI</span></div></div></div></section>
-    <section className="closing-section section-pad" aria-labelledby="closing-title"><div className="container closing-inner"><span className="section-eyebrow"><span>12</span><span className="section-eyebrow-line"/>{u.closingLabel}</span><h2 id="closing-title">{u.closingTitle}</h2><p>{u.closingCopy}</p><Link href={projectHref(locale,'/contact')} className="button button-primary">{u.contactCTA} <ArrowRightIcon/></Link><span className="closing-decoration" aria-hidden="true">✳</span></div></section>
-  </main>;
+  return <PortfolioLanding locale={locale}/>;
 }
 
 export function LocaleProjects({locale}:{locale:Locale}) {

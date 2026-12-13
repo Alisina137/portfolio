@@ -22,6 +22,7 @@ import "@/styles/phase19.css";
 import "@/styles/phase20.css";
 import "@/styles/phase20-studio.css";
 import "@/styles/project-cards-compact.css";
+import "@/styles/portfolio-landing.css";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { getPublicIdentity } from "@/lib/public-identity";

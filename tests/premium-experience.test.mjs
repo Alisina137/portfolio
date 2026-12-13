@@ -40,7 +40,7 @@ test('premium styling is locally self-contained, responsive, RTL-aware and reduc
   assert.match(css,/@media\(max-width:550px\)/);
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.doesNotMatch(css,/https?:\/\//);
-  assert.ok(read('app/page.tsx').includes('hero-art-crystal'));
+  assert.ok(read('components/portfolio-landing.tsx').includes('landing-monogram'));
 });
 
 test('feature visual types use only illustrated labels and technical anchors are real',()=>{

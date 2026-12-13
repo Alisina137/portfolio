@@ -33,6 +33,6 @@ export function getSkillGroups(): SkillGroup[] {
   }).filter(group => group.technologies.length && group.examples.length);
   return [...groups, {
     id: "delivery", number: String(groups.length + 1).padStart(2, "0"),
-    technologies: ["GitHub", "Netlify"], examples: [], evidence: "portfolio",
+    technologies: ["GitHub", "Render"], examples: [], evidence: "portfolio",
   }];
 }

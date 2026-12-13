@@ -65,7 +65,7 @@ test('P07 SEO and page gates retain no-index publication guard',()=>{
 test('P07 navigation switches exact route without stripping filters and uses scoped active state',()=>{
   const header=src('components/site-header.tsx');
   assert.match(header,/window\.location\.search/);
-  assert.match(header,/pathname === item\.href/);
+  assert.match(header,/pathname === localizePath\(locale,"\/"\)/);
   assert.match(header,/availableLocales\.length > 1/);
   assert.match(src('components/locale-catalog-explorer.tsx'),/localizePath\(locale,caseHref/);
 });

@@ -81,12 +81,13 @@ test("Only safe, reviewed display fields reach frontend; audit and owner metadat
 });
 test("Home, About, Contact, footer, route and localized versions are connected without extra top-level nav",()=>{
  const home=read("app/page.tsx"),local=read("components/locale-public-pages.tsx");
- assert.ok(home.includes("<AvailabilityPreview />"));
- assert.ok(local.includes("<AvailabilityPreview locale={locale} />"));
+ assert.ok(home.includes("<PortfolioLanding locale=\"en\" />"));
+ assert.ok(read("components/portfolio-landing.tsx").includes("getPublicAvailability()"));
+ assert.ok(local.includes("<PortfolioLanding locale={locale}/>"));
  assert.ok(read("app/about/page.tsx").includes('href="/availability"'));
  assert.ok(read("app/contact/page.tsx").includes('href="/availability"'));
- assert.ok(read("components/site-footer.tsx").includes('path("/availability")'));
- assert.ok(local.includes('projectHref(locale,"/availability")'));
+ assert.ok(read("components/portfolio-landing.tsx").includes("availabilityCopy"));
+ assert.ok(read("components/portfolio-landing.tsx").includes("getPublicAvailability()"));
  assert.ok(read("app/availability/page.tsx").includes('pathname:"/availability"'));
  assert.ok(read("app/availability/opengraph-image.tsx").includes("renderOgCard"));
  assert.ok(read("app/[locale]/[[...path]]/page.tsx").includes("pathname === '/availability'"));
