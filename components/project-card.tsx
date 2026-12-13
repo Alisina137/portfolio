@@ -6,14 +6,14 @@ import { ProjectArtwork } from "./project-artwork";
 import { getUi } from "@/lib/i18n-client";
 import type { Locale } from "@/lib/i18n-core.mjs";
 
-type Props = { project: Project; index: number; context?: "home" | "catalog"; detailHref?: string; locale?: Locale };
+type Props = { project: Project; index: number; context?: "home" | "catalog"; featured?: boolean; detailHref?: string; locale?: Locale };
 
-export function ProjectCard({ project, index, context = "home", detailHref, locale = "en" }: Props) {
+export function ProjectCard({ project, index, context = "home", featured = false, detailHref, locale = "en" }: Props) {
   const ui = locale === "en" ? null : getUi(locale);
-  const lead = context === "home" && index === 0;
+  const lead = (context === "home" && index === 0) || featured;
   const href = detailHref ?? `/projects/${project.slug}`;
-  const tags = project.technologies.slice(0, context === "catalog" ? 3 : 4);
-  return <article className={`project-card project-card--${project.motif} ${lead ? "project-card--lead" : ""} ${context === "catalog" ? "project-card--catalog" : ""}`}>
+  const tags = project.technologies.slice(0, lead ? 4 : 2);
+  return <article className={`project-card project-card--${project.motif} ${lead ? "project-card--lead" : "project-card--compact"} ${context === "catalog" ? "project-card--catalog" : ""}`}>
     <ProjectArtwork project={project} index={index} labels={ui ? { alt: ui.heroAlt, top: ui.artTop, visual: ui.artVisual } : undefined} />
     <div className="project-info">
       <div className="project-metadata"><span>{project.eyebrow}</span><span className="status"><span className="status-indicator" />{ui?.[project.developmentStatus] ?? getDevelopmentLabel(project.developmentStatus)}</span></div>
