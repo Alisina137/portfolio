@@ -26,7 +26,7 @@ try{
   }
   if(width===1440&&locale==='en'){
    const menu=page.locator('.mobile-menu-button');assert.equal(await menu.getAttribute('aria-label'),'Menu');assert.equal(await menu.innerText(),'');await menu.click();
-   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});await page.locator('.mobile-public-nav a').focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
+   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});for(const label of ['About','Services','Contact'])assert.ok(await page.locator('.mobile-public-nav').getByRole('link',{name:label,exact:true}).isVisible());await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
    const hero=await page.locator('.hero-panel').boundingBox();assert.ok(hero.height<380);const size=await page.locator('.hero-title').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));assert.ok(size<=50);
   }
   await context.close();

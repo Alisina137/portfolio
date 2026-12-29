@@ -61,12 +61,16 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/portfolio-browser/node_modules/playwright/index.mjs
           CARD_LAYOUT_URL: http://127.0.0.1:3187
         run: |
-          node scripts/verify-project-card-layout.mjs
-          node --conditions=react-server --import tsx scripts/browser-auth.mjs
-          node --conditions=react-server --import tsx scripts/verify-editorial-browser.mjs
-          node --conditions=react-server --import tsx scripts/verify-phase2-a-browser.mjs
-          node --conditions=react-server --import tsx scripts/verify-phase2-b-browser.mjs
-          node --conditions=react-server --import tsx scripts/verify-website-browser.mjs
+          # Every isolated browser journey runs, even if another fails.
+          # Aggregate the exact outcomes and fail the required check on ANY failure.
+          failed=0
+          node scripts/verify-project-card-layout.mjs || failed=1
+          node --conditions=react-server --import tsx scripts/browser-auth.mjs || failed=1
+          node --conditions=react-server --import tsx scripts/verify-editorial-browser.mjs || failed=1
+          node --conditions=react-server --import tsx scripts/verify-phase2-a-browser.mjs || failed=1
+          node --conditions=react-server --import tsx scripts/verify-phase2-b-browser.mjs || failed=1
+          node --conditions=react-server --import tsx scripts/verify-website-browser.mjs || failed=1
+          exit "$failed"
       - name: Save layout screenshots and measurements
         if: always()
         uses: actions/upload-artifact@v4
