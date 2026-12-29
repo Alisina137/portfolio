@@ -32,7 +32,7 @@ try{
  // Use the same actual owner entry UI as the dedicated authentication browser journey,
  // rather than a separate APIRequestContext transport/cookie fixture.
  await page.goto(invitation);await page.getByRole('button',{name:'Continue',exact:true}).click();
- await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);
+ await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);
  await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const secret=(await page.locator('code').first().textContent()).trim();assert.ok(secret);
  const otp=createOTP(base32.decode(secret)),currentStep=()=>Math.floor(Date.now()/30000);let lastStep=currentStep()-1;

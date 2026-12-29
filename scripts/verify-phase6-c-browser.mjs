@@ -116,7 +116,7 @@ try{
  // Real owner setup, MFA, route caching and 3 independent writes competing with 10 guest reads.
  const email='phase6-c-owner@test.invalid',password='Synthetic-Performance-Owner-29!';
  const invite=await issueActivation(email),context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}),page=await context.newPage();listen(page);
- await page.goto(invite,{waitUntil:'networkidle'});await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.goto(invite,{waitUntil:'networkidle'});await page.getByRole('button',{name:'Continue',exact:true}).click();await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();
  await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();const key=(await page.locator('code').first().textContent()).trim(),otp=createOTP(base32.decode(key));let step=Math.floor(Date.now()/30000)-1;
  async function nextCode(){step=Math.max(step+1,Math.floor(Date.now()/30000));while(Math.floor(Date.now()/30000)+1<step)await delay(200);return otp.hotp(step)}
  await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify setup'}).click();

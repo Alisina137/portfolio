@@ -34,7 +34,7 @@ try{
  const page=await owner.newPage(),publicPage=await guest.newPage(),errors=[];page.setDefaultTimeout(60000);publicPage.setDefaultTimeout(60000);
  for(const p of [page,publicPage]){p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&/hydration|uncaught|error boundary/i.test(m.text()))errors.push(m.text())});}
  await page.goto(invitation);await page.getByRole('button',{name:'Continue',exact:true}).click();
- await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
+ await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const secret=(await page.locator('code').first().textContent()).trim();const otp=createOTP(base32.decode(secret));const currentStep=()=>Math.floor(Date.now()/30000);let lastStep=currentStep()-1;
  async function nextCode(){const step=Math.max(lastStep+1,currentStep());while(currentStep()+1<step)await new Promise(r=>setTimeout(r,200));lastStep=step;return otp.hotp(step)}
  await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify setup'}).click();await page.getByRole('heading',{name:'Store your recovery codes'}).waitFor();await page.getByLabel('I have stored my recovery codes securely').check();await page.getByRole('button',{name:'Complete setup'}).click();await page.waitForURL(/\/admin\/sign-in/);
