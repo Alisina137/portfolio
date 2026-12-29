@@ -19,7 +19,7 @@ try{
  for(const route of ['/ps','/projects','/studio','/en/nonexistent','/fa/unknown'])assert.equal((await get(route)).status,404,route);
  const robots=await get('/robots.txt');assert.equal(robots.status,200);assert.match(await robots.text(),/Disallow: \/\s*$/m);
  const sitemap=await get('/sitemap.xml');assert.equal(sitemap.status,200);assert.ok(!(await sitemap.text()).includes('<loc>'));
- const home=await get('/api/public/home?locale=en');assert.equal(home.status,200);const body=await home.json();assert.equal(body.data.profile,null);assert.equal(body.data.generation,'0');
+ const home=await get('/api/public/home?locale=en');assert.equal(home.status,200);const body=await home.json();assert.equal(body.data.profile,null);assert.equal(body.data.generation,'0');assert.deepEqual(body.data.projects,[]);assert.deepEqual(body.data.curation,{flagshipId:null,featuredIds:[],orderedIds:[]});
  const etag=home.headers.get('etag');assert.ok(etag);const unchanged=await fetch(base+'/api/public/home?locale=en',{headers:{'If-None-Match':etag}});assert.equal(unchanged.status,304);
  assert.equal((await get('/api/public/home?locale=ps')).status,422);
  // Prior unauthenticated owner content must not be served; B adds real authentication redirects.

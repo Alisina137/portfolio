@@ -4,7 +4,7 @@ import {configuredOrigin} from '@/lib/server/config';
 import {withTransaction} from '@/lib/server/db';
 import {AppError,assertSameOrigin,jsonBody,ok,fail} from '@/lib/server/http';
 import {createMediaPreviewTicket,verifyMediaPreviewTicket} from '@/lib/server/editorial/preview-ticket';
-import {assetDetails,assetsList,stageMedia,mediaStageSchema,mediaMetadataSchema,updateMediaMetadata,completeMedia,readBoundedImage,privateImage,retireMedia} from '@/lib/server/editorial/media';
+import {assetDetails,assetsList,assetsPage,stageMedia,mediaStageSchema,mediaMetadataSchema,updateMediaMetadata,completeMedia,readBoundedImage,privateImage,retireMedia} from '@/lib/server/editorial/media';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path:string[]}>};
 const retireSchema=z.object({version:z.number().int().positive(),proof:z.string().min(1).max(2048),confirmed:z.literal(true)}).strict();
@@ -13,7 +13,7 @@ const idOk=(s:string)=>z.uuid().safeParse(s).success;
 function missing():never{throw new AppError('NOT_FOUND','media.notFound')}
 export async function GET(request:Request,{params}:Context){
  try{const owner=await requireOwner(request);const {path}=await params;
-  if(path.length===1&&path[0]==='list')return ok(await assetsList());
+  if(path.length===1&&path[0]==='list'){const params=new URL(request.url).searchParams;return ok(params.has('page')?await assetsPage(params):await assetsList());}
   if(path.length===1&&idOk(path[0]))return ok(await assetDetails(path[0]));
   if(path.length===2&&idOk(path[0])&&path[1]==='preview-token'){
    const asset=await assetDetails(path[0]);if(asset.state!=='validated')missing();

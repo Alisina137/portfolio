@@ -31,12 +31,12 @@ function LayoutFields({draft,update,disabled,issues}:SectionFieldProps<LayoutDra
  <div className="stack website-ordered-list" id="order" aria-invalid={issues.order?true:undefined} tabIndex={issues.order?0:undefined}>
  {draft.order.map(id=><div className="row between website-order-row" key={id}><div className="row grow">
  {isOptional(id)?<label className="row"><input type="radio" name="website-selected-section" checked={selected===id} disabled={disabled} onChange={()=>setSelected(id)}/><strong>{sectionLabels.en[id]}</strong></label>:<strong>{sectionLabels.en[id]}</strong>}
- <Badge tone={id==='work'?'warning':draft.hidden.includes(id as OptionalWebsiteSectionId)?'warning':'info'}>{id==='work'?'Reserved for Phase 3':isOptional(id)?draft.hidden.includes(id)?'Hidden':'Show when eligible':'Required / locked'}</Badge></div></div>)}
+ <Badge tone={draft.hidden.includes(id as OptionalWebsiteSectionId)?'warning':'info'}>{isOptional(id)?draft.hidden.includes(id)?'Hidden':'Show when eligible':'Required / locked'}</Badge></div></div>)}
  </div>{issues.order&&<Status tone="error">{issues.order}</Status>}{issues.hidden&&<Status tone="error">{issues.hidden}</Status>}
  <div className="row"><Button onClick={()=>update(value=>moveOptionalSection(value,selected,-1))} disabled={disabled||index<=3} aria-label={'Move '+sectionLabels.en[selected]+' up'}>Move up</Button><Button onClick={()=>update(value=>moveOptionalSection(value,selected,1))} disabled={disabled||index>=5} aria-label={'Move '+sectionLabels.en[selected]+' down'}>Move down</Button><Button onClick={()=>update(value=>toggleOptionalSection(value,selected))} disabled={disabled} aria-label={(hidden?'Show ':'Hide ')+sectionLabels.en[selected]}>{hidden?'Show':'Hide'} optional section</Button></div>
  <p className="small muted" role="status">Selected: {sectionLabels.en[selected]} · position {index+1} · {hidden?'Hidden':'Show when eligible'}. Use the controls with keyboard or touch.</p></div></Panel>;
 }
-type PublicEligibility={profile:unknown;sections?:PublicSectionMap};
+type PublicEligibility={profile:unknown;sections?:PublicSectionMap;projects?:unknown[]};
 function usePublicEligibility(locale:Locale){
  const [snapshot,setSnapshot]=useState<PublicEligibility|null>(null),[state,setState]=useState<'loading'|'ready'|'failed'>('loading'),[attempt,setAttempt]=useState(0);
  useEffect(()=>{const abort=new AbortController();setState('loading');setSnapshot(null);void(async()=>{try{const r=await fetch('/api/public/home?locale='+locale,{cache:'no-store',signal:abort.signal});if(!r.ok)throw new Error();const response=await r.json() as {data?:PublicEligibility};if(!response.data)throw new Error();if(!abort.signal.aborted){setSnapshot(response.data);setState('ready')}}catch{if(!abort.signal.aborted)setState('failed')}})();return()=>abort.abort();},[locale,attempt]);
@@ -47,7 +47,7 @@ function LayoutPreview({draft,locale}:SectionPreviewProps<LayoutDraft>){
  return <div className="stack" lang={locale} dir={fa?'rtl':'ltr'}><h3>{fa?'چیدمان پیشنهادی':'Proposed homepage order'}</h3>
  {state==='loading'?<DataSkeleton shape="list"/>:state==='failed'?<ErrorState title={fa?'اطلاعات منتشرشده در دسترس نیست.':'Published content is temporarily unavailable.'} onRetry={retry}/>:<ol className="website-layout-preview stack">{draft.order.map(id=>{
   const optional=isOptional(id),hidden=optional&&draft.hidden.includes(id);
-  const eligible=id==='hero'||id==='about'||id==='contact'||id==='services'?true:id==='work'?false:!!snapshot?.sections?.[id];
+  const eligible=id==='hero'||id==='about'||id==='contact'||id==='services'?true:id==='work'?!!snapshot?.projects?.length:!!snapshot?.sections?.[id];
   return <li key={id} className="panel panel-tight row between"><strong>{sectionLabels[locale][id]}</strong><Badge tone={hidden||!eligible?'warning':'ok'}>{hidden?(fa?'پنهان':'Hidden'):!eligible?(fa?'هنوز قابل نمایش نیست':'Not yet eligible'):optional?(fa?'در صورت وجود محتوای معتبر':'Eligible published section'):(fa?'مسیر ضروری':'Required entry')}</Badge></li>;
  })}</ol>}<p className="small muted">{fa?'فقط ترتیب پیشنهادی است؛ محتوای منتشرنشده نمایش داده نمی‌شود.':'This is a private layout outline. No sample or draft content is made public.'}</p></div>;
 }

@@ -29,18 +29,27 @@ const fieldLimit=(section:string,field:string):number=>{
   if(field==='introduction')return 1600;
   if(match('channels\\.'+identifier+'\\.label'))return 100;
  }
+ if(section==='project'){
+  if(field==='title')return 160;
+  if(field==='summary')return 600;
+  if(match('(overview|problem|role|features|architecture|challenges|outcomes)'))return 8000;
+  if(field==='cover.alt'||match('(walkthrough|gallery)\\.'+identifier+'\\.alt'))return 300;
+  if(match('(walkthrough|gallery)\\.'+identifier+'\\.heading'))return 160;
+  if(match('(walkthrough|gallery)\\.'+identifier+'\\.description'))return 3000;
+  if(match('links\\.[0-9]{1,2}\\.label'))return 120;
+ }
  return 0;
 };
 const schema=z.object({
- section:z.enum(['skills','experience','services','cv','contact']),
+ section:z.enum(['skills','experience','services','cv','contact','project']),
  field:z.string().max(160),
- from:z.enum(['en','fa']),source:z.string().trim().min(1).max(2000),
- sourceHash:z.string().regex(/^[0-9a-f]{64}$/),limit:z.number().int().min(1).max(2000),
+ from:z.enum(['en','fa']),source:z.string().trim().min(1).max(8000),
+ sourceHash:z.string().regex(/^[0-9a-f]{64}$/),limit:z.number().int().min(1).max(8000),
 }).strict().refine(v=>{const max=fieldLimit(v.section,v.field);return max>0&&v.limit<=max&&v.source.length<=max},{message:'Selected field is unavailable.'});
 export async function POST(request:Request){
  try{
   assertSameOrigin(request,configuredOrigin());await requireOwner(request);
-  const parsed=schema.safeParse(await jsonBody(request,16384));if(!parsed.success)throw new AppError('INVALID_INPUT','translation.invalid');
+  const parsed=schema.safeParse(await jsonBody(request,65536));if(!parsed.success)throw new AppError('INVALID_INPUT','translation.invalid');
   const input=parsed.data;
   if(createHash('sha256').update(input.source).digest('hex')!==input.sourceHash)throw new AppError('CONFLICT','content.revisionChanged');
   if(runtimeEnvironment()!=='development'||process.env.PORTFOLIO_OLLAMA_ENABLED!=='true')throw new AppError('UNAVAILABLE','translation.localUnavailable');

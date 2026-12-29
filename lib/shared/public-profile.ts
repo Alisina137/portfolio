@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Locale } from './i18n';
+import type {PublicProject} from './phase3/projects';
 import type {PublicSectionMap} from './phase2/sections';
 
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
@@ -21,17 +22,20 @@ export const publicProfileSchema = z.object({
   portrait: z.object({path: publicAssetPathSchema, alt: text(1,300)}).optional(),
 });
 export type PublicProfile = z.infer<typeof publicProfileSchema>;
+export type PublicProjectCard=Pick<PublicProject,'id'|'slug'|'status'|'platforms'|'title'|'summary'|'technologies'|'cover'|'related'>;
 export type PublicSnapshot = {
   schemaVersion: 1;
   locale: Locale;
   generation: string;
   profile: PublicProfile | null;
   sections: PublicSectionMap;
+  projects: PublicProjectCard[];
+  curation: {flagshipId:string|null;featuredIds:string[];orderedIds:string[]};
   publishedAt: string | null;
 };
 export type PublicSnapshotState = {status:'ready'; snapshot:PublicSnapshot; etag: string} | {status:'unavailable'};
 export function emptyPublicSnapshot(locale: Locale): PublicSnapshot {
-  return {schemaVersion:1, locale, generation:'0', profile:null, sections:{}, publishedAt:null};
+  return {schemaVersion:1, locale, generation:'0', profile:null, sections:{}, projects:[], curation:{flagshipId:null,featuredIds:[],orderedIds:[]}, publishedAt:null};
 }
 export function publicSnapshotETag(snapshot: PublicSnapshot) {
   return '"portfolio-profile-' + snapshot.locale + '-' + snapshot.generation + '"';

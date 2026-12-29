@@ -1,4 +1,4 @@
-// The retained CI workflow checks actual rebuilt Phase 1 layouts; P3 adds real project-card assertions.
+// Foundation empty public state and responsive shell; populated Phase 3 cases are tested separately.
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
@@ -11,7 +11,7 @@ try{
   const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const response=await page.goto(`${origin}/${locale}`,{waitUntil:'networkidle'});assert.equal(response.status(),200);
-  await page.locator('#about').waitFor();
+  await page.locator('#about').waitFor();await page.locator('#work').waitFor();assert.equal(await page.locator('#work .project-card').count(),0);
   const measurements=await page.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,dir:document.documentElement.dir,lang:document.documentElement.lang,footerTop:document.querySelector('footer')?.getBoundingClientRect().top,noindex:document.querySelector('meta[name="robots"]')?.content,main:!!document.querySelector('main'),header:!!document.querySelector('header')}));
   assert.equal(measurements.dir,locale==='fa'?'rtl':'ltr');assert.equal(measurements.lang,locale);assert.ok(measurements.scrollWidth<=width+1,JSON.stringify(measurements));assert.ok(measurements.footerTop>=899);assert.match(measurements.noindex,/noindex/);assert.ok(measurements.header&&measurements.main);assert.deepEqual(errors,[]);
   await page.screenshot({path:`card-layout-evidence/foundation-${locale}-${width}.png`,fullPage:true});evidence.push(measurements);
@@ -26,7 +26,7 @@ try{
   }
   if(width===1440&&locale==='en'){
    const menu=page.locator('.mobile-menu-button');assert.equal(await menu.getAttribute('aria-label'),'Menu');assert.equal(await menu.innerText(),'');await menu.click();
-   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});for(const label of ['About','Services','Contact'])assert.ok(await page.locator('.mobile-public-nav').getByRole('link',{name:label,exact:true}).isVisible());await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
+   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});for(const label of ['Work','About','Services','Contact'])assert.ok(await page.locator('.mobile-public-nav').getByRole('link',{name:label,exact:true}).isVisible());await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
    const hero=await page.locator('.hero-panel').boundingBox();assert.ok(hero.height<380);const size=await page.locator('.hero-title').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));assert.ok(size<=50);
   }
   await context.close();

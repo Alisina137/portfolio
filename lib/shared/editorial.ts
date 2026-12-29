@@ -32,8 +32,10 @@ export function validationIssues(content:ProfileDraft):Record<string,string>{
 }
 export type Revision={id:string;sequence:number;content:ProfileDraft;hash:string;createdAt:string;restoredFrom:string|null;events?:string[]};
 export type EditorialState={id:string|null;version:number;state:'draft'|'published'|'archived';draft:Revision|null;published:Revision|null};
-export type AssetKind='portrait'|'brand';
-export type AssetDetails={id:string;label:string;labelFa:string;classification:'portrait_photo'|'concept_illustration'|'reviewed_still';altEn:string;altFa:string;captionEn:string;captionFa:string;references?:Array<{recordId:string;revisionId:string;sequence:number;published:boolean;draft:boolean;sectionKind?:SectionKind}>;kind:AssetKind;rights:string;state:'validated'|'staging'|'blocked'|'retired';version:number;size:number|null;width:number|null;height:number|null;createdAt:string;referenceCount:number;previewPath:string|null};
+export type AssetKind='portrait'|'brand'|'project';
+export const assetClassifications=['portrait_photo','concept_illustration','reviewed_still','project_screenshot','project_diagram','project_cover'] as const;
+export type AssetDetails={id:string;label:string;labelFa:string;classification:typeof assetClassifications[number];altEn:string;altFa:string;captionEn:string;captionFa:string;references?:Array<{recordId:string;revisionId:string;sequence:number;published:boolean;draft:boolean;sectionKind?:SectionKind;projectReference?:boolean}>;kind:AssetKind;rights:string;state:'validated'|'staging'|'blocked'|'retired';version:number;size:number|null;width:number|null;height:number|null;createdAt:string;referenceCount:number;previewPath:string|null};
+export type AssetPage={items:AssetDetails[];total:number;page:number;pageSize:number};
 export type Suggestion={id:string;field:ProfileField;from:'en'|'fa';sourceHash:string;proposedText:string;engine:string};
 export const sourcePacketSchema=z.object({field:z.enum(textFields as [ProfileField,...ProfileField[]]),from:z.enum(locales),version:z.number().int().positive(),sourceHash:z.string().regex(/^[0-9a-f]{64}$/),text:z.string().max(8000),engine:z.string().trim().min(1).max(80)}).strict();
 export const importSuggestionSchema=sourcePacketSchema.omit({text:true}).extend({proposedText:z.string().trim().min(1).max(8000)}).strict();
