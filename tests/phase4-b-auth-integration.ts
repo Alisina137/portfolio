@@ -28,7 +28,7 @@ test('local email sink, explicit guest proof, actual owner activation/MFA, revie
  try{
   assert.equal(process.env.PORTFOLIO_RUNTIME_ENV,'test');
   const content={clientKey:randomUUID(),locale:'fa',name:'آزمایش',email:'contact-auth-test@example.invalid',subject:'موضوع آزمایشی',message:'پیام خصوصی آزمایشی',related:null};
-  assert.equal((await guest([],content,'https://evil.invalid')).status,403);assert.deepEqual(await expect(await guest([],content),202),{pending:true});
+  assert.equal((await guest([],content,'https://evil.invalid')).status,403);assert.deepEqual(await expect(await guest([],content),202),{pending:true,localTesting:true});
   assert.equal((await call([],'GET',undefined,false)).status,401);
   const linkRow=(await getPool().query("SELECT id,record_id FROM portfolio.communication_outbox WHERE purpose='contact_verify'")).rows[0];
   assert.equal((await getPool().query('SELECT verified_at FROM portfolio.contact_submissions WHERE id=$1',[linkRow.record_id])).rows[0].verified_at,null);
