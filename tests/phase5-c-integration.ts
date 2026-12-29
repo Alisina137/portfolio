@@ -56,7 +56,7 @@ test('Phase 5 C exact owner authorization, encrypted snapshot, deduplicated medi
   const consent=await readConsent(null);assert.equal(consent.enabled,true);const allowed=await chooseConsent(null,{choice:'allow',binding:consent.binding!});assert.ok(allowed.token);
   for(let i=0;i<5;i++)await acceptEvent(allowed.token,{locale:'en',surface:'home',metric:'page_view',nonce:randomUUID()});
   const day=new Date().toISOString().slice(0,10),exportRequest=request('/api/admin/exports','POST',{});const exportReview=await previewExport(exportRequest,{scope:'content',from:day,to:day,fields:['kind','locale','content'],purpose:''});
-  advanced+=30000;const exportProof=await admin('reauth',{scope:exportReview.scope,password,totp:await code()});const exportJob=await requestExport(exportRequest,exportReview.reviewId,exportProof.proof);await processQueuedExports();assert.equal((await pool.query('SELECT state FROM portfolio.export_jobs WHERE id=$1',[exportJob.id])).rows[0].state,'ready');
+  advanced+=30000;const exportProof=await admin('reauth',{scope:exportReview.scope,password,totp:await code()});const exportJob=await requestExport(request('/api/admin/exports','POST',{}),exportReview.reviewId,exportProof.proof);await processQueuedExports();assert.equal((await pool.query('SELECT state FROM portfolio.export_jobs WHERE id=$1',[exportJob.id])).rows[0].state,'ready');
   // Verified closed privacy record to be purged AFTER capture; unverified draft and raw token excluded.
   const futureTombstone=randomUUID(),unverified=randomUUID();
   const pii='erase-after-backup@example.invalid';
