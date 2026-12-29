@@ -65,14 +65,14 @@ try{
  await mkdir('card-layout-evidence',{recursive:true});await visitor.screenshot({path:'card-layout-evidence/phase5-consent-en-mobile.png',fullPage:true});await prefs.getByRole('button',{name:'Done',exact:true}).click();await waitTotal(1);
  const proofCookie=(await guest.cookies()).find(c=>c.name==='portfolio-consent');assert.ok(proofCookie?.httpOnly&&proofCookie.sameSite==='Strict');
  // Legitimate new document views only; no duplicate hydration or raw history.
- for(let n=2;n<=5;n++){await visitor.reload();await visitor.getByRole('heading',{name:'Synthetic portfolio fixture'}).waitFor();await waitTotal(n)}
+ for(let n=2;n<=5;n++){await visitor.reload();await visitor.getByRole('heading',{name:'Synthetic portfolio fixture',level:1,exact:true}).waitFor();await waitTotal(n)}
  const second=await guest.newPage();second.setDefaultTimeout(60000);second.on('pageerror',e=>errors.push(e.message));
  await second.bringToFront();await second.goto(origin+'/fa');await second.getByRole('button',{name:'ترجیحات حریم خصوصی',exact:true}).first().waitFor();await waitTotal(6);
  assert.equal(await second.locator('html').getAttribute('dir'),'rtl');
  const faPrefs=await openPreferences(second,'ترجیحات حریم خصوصی');
  await faPrefs.getByRole('button',{name:'لغو رضایت',exact:true}).click();await faPrefs.getByRole('button',{name:'ذخیره ترجیحات'}).click();await faPrefs.getByText('تحلیل اختیاری رد شد.',{exact:true}).waitFor();await faPrefs.getByRole('button',{name:'بستن',exact:true}).last().click();
  const rejected=await fetch(origin+'/api/public/analytics/events',{method:'POST',headers:{origin,referer:origin+'/en','content-type':'application/json','user-agent':'Mozilla/5.0 Chrome/149.0',cookie:proofCookie.name+'='+proofCookie.value},body:JSON.stringify({surface:'home',locale:'en',metric:'page_view',nonce:randomUUID()})});assert.equal(rejected.status,403);
- await visitor.bringToFront();await visitor.reload();await visitor.getByRole('heading',{name:'Synthetic portfolio fixture'}).waitFor();assert.equal(await total(),6);
+ await visitor.bringToFront();await visitor.reload();await visitor.getByRole('heading',{name:'Synthetic portfolio fixture',level:1,exact:true}).waitFor();assert.equal(await total(),6);
  assert.equal((await visitor.request.get(origin+'/api/admin/analytics/report')).status(),401);
  await page.getByRole('button',{name:'Retry report'}).click();await page.locator('.analytics-summary-count strong').filter({hasText:'Suppressed'}).waitFor();await page.getByLabel('Language',{exact:true}).selectOption('en');await page.getByRole('button',{name:'Apply date range'}).click();await page.locator('.analytics-summary-count strong').filter({hasText:/^5$/}).waitFor();
  await page.screenshot({path:'card-layout-evidence/phase5-analytics-desktop.png',fullPage:true});

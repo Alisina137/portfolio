@@ -43,7 +43,7 @@ try{
  }
  for(const locale of ['en','fa']){
   const {context,page,hydration,uncaught}=await contextFor({known:true,width:locale==='en'?1440:390});
-  await page.goto(origin+'/'+locale,{waitUntil:'domcontentloaded',timeout:90000});await page.locator('#work').waitFor();
+  await page.goto(origin+'/'+locale,{waitUntil:'domcontentloaded',timeout:90000});await page.locator('section#work.work-section').waitFor({state:'visible'});
   await page.waitForFunction(()=>window.__phase5HydrationProbe.ready);
   const probe=await page.evaluate(()=>window.__phase5HydrationProbe);
   assert.ok(probe.injected);assert.deepEqual(probe.rootMarkers,[null,null]);
