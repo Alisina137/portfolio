@@ -26,11 +26,28 @@ try{
   }
   if(width===1440&&locale==='en'){
    const menu=page.locator('.mobile-menu-button');assert.equal(await menu.getAttribute('aria-label'),'Menu');assert.equal(await menu.innerText(),'');await menu.click();
-   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});for(const label of ['Work','About','Services','Contact'])assert.ok(await page.locator('.mobile-public-nav').getByRole('link',{name:label,exact:true}).isVisible());await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
+   assert.equal(await menu.getAttribute('aria-expanded'),'true');assert.equal(await menu.getAttribute('aria-label'),'Close');await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).waitFor({state:'visible'});for(const label of ['Work','About','Services','Contact','Book a consultation'])assert.ok(await page.locator('.mobile-public-nav').getByRole('link',{name:label,exact:true}).isVisible());await page.locator('.mobile-public-nav').getByRole('link',{name:'About',exact:true}).focus();await page.keyboard.press('Escape');assert.equal(await menu.getAttribute('aria-expanded'),'false');
    const hero=await page.locator('.hero-panel').boundingBox();assert.ok(hero.height<380);const size=await page.locator('.hero-title').evaluate(el=>parseFloat(getComputedStyle(el).fontSize));assert.ok(size<=50);
   }
   await context.close();
  }
+ // User requested smooth hover style transitions across shared public/admin controls.
+ const motionContext=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'}),motionPage=await motionContext.newPage();
+ async function assertControlMotion(control){
+  await control.waitFor({state:'visible'});
+  const before=await control.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,trans:getComputedStyle(el).transitionProperty,time:getComputedStyle(el).transitionDuration}));
+  assert.match(before.trans,/background-color/);assert.match(before.trans,/box-shadow/);assert.ok(before.time.split(',').some(v=>parseFloat(v)>0.05));
+  await control.hover();await motionPage.waitForTimeout(260);
+  const after=await control.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,shadow:getComputedStyle(el).boxShadow}));
+  assert.notEqual(after.bg,before.bg);assert.notEqual(after.shadow,'none');
+  await motionPage.emulateMedia({reducedMotion:'reduce'});
+  assert.ok(await control.evaluate(el=>getComputedStyle(el).transitionDuration.split(',').every(v=>parseFloat(v)<=0.001)));
+  assert.equal(await control.evaluate(el=>getComputedStyle(el).transform),'none');
+  await motionPage.emulateMedia({reducedMotion:'no-preference'});
+ }
+ await motionPage.goto(origin+'/en',{waitUntil:'networkidle'});await assertControlMotion(motionPage.locator('.booking-header-cta'));
+ await motionPage.goto(origin+'/admin/sign-in?reason=required',{waitUntil:'networkidle'});await assertControlMotion(motionPage.getByRole('button',{name:'Continue',exact:true}));
+ await motionContext.close();console.log('Shared public/admin hover transitions and reduced-motion fallback verified.');
  // User reported desktop sign-in overflow at a 125% browser zoom. Use the equivalent
  // CSS viewports, not a forced zoom override, and preserve mobile access to every control.
  for(const [width,height] of [[1536,704],[1280,640],[1024,600],[390,844],[320,640]]){

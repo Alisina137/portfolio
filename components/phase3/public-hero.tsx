@@ -22,7 +22,7 @@ export function EvidenceHero({locale,children}:{locale:Locale;children:React.Rea
  return <div className={'evidence-hero'+(nodes.length?' has-evidence':'')}>
   <div className="evidence-core">{children}</div>
   {!!nodes.length&&<div className="evidence-controls stack">
-   <h2 className="eyebrow">{t.exploreEvidence}</h2>
+   <h2 className="eyebrow"><span className="evidence-label-line" aria-hidden="true"/>{t.exploreEvidence}</h2>
    <div className="evidence-nodes" aria-label={t.exploreEvidence}>{nodes.map(n=><button type="button" key={n.id} className="evidence-node" aria-pressed={active?.id===n.id} onClick={()=>setSelected(v=>v===n.id?null:n.id)}><span className="evidence-node-dot" aria-hidden="true"/><span className="stack"><span className="evidence-kind">{t[n.kind]}</span><strong>{n.label}</strong></span></button>)}</div>
    <div className="evidence-description" aria-live="polite">{active?<><span className="small muted">{active.description||active.label}</span> <Link href={active.href} className="evidence-action">{t.openEvidence} <span aria-hidden="true">{locale==='fa'?'←':'→'}</span></Link></>:<p className="small muted">{t.selectEvidence}</p>}</div>
   </div>}

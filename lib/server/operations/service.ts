@@ -6,6 +6,7 @@ import {getPool,checkDatabase,withTransaction} from '../db';
 import {AppError} from '../http';
 import {runtimeEnvironment} from '../config';
 import {storage} from '../editorial/storage';
+import {communicationMode} from '../phase4/communications';
 import {providerNames,type ProviderName,type ProviderState,type Observation,type OpsAlert,type HealthSummary,type AuditEvent,type Dashboard,type PageResult,alertFilterSchema,auditFilterSchema} from '@/lib/shared/operations';
 import {z} from 'zod';
 type Check={provider:ProviderName;state:ProviderState;code:string};
@@ -40,7 +41,11 @@ export async function persistHealth(checks:Check[]){
  });
 }
 async function outboxCounts(){
- const rows=(await getPool().query<{queued:number;accepted:number;failed:number}>("SELECT count(*) FILTER(WHERE state='queued')::int queued,count(*) FILTER(WHERE state='accepted')::int accepted,count(*) FILTER(WHERE state IN ('failed','unknown'))::int failed FROM portfolio.email_outbox")).rows[0];
+ const rows=(await getPool().query<{queued:number;accepted:number;gmail:number;failed:number}>(`SELECT
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state='queued')+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='queued'))::int queued,
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state='accepted')+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='local'))::int accepted,
+  (SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='gmail')::int gmail,
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state IN ('failed','unknown'))+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='unknown' OR (state='failed' AND disposition='provider_failed')))::int failed`)).rows[0];
  return rows;
 }
 async function checkLocalAI():Promise<Check>{
@@ -61,7 +66,7 @@ async function checkLocalAI():Promise<Check>{
 let pending:Promise<HealthSummary>|null=null;
 async function observedSummary():Promise<HealthSummary>{
  const rows=await observations();let counts:Awaited<ReturnType<typeof outboxCounts>>|null=null;try{counts=await outboxCounts()}catch{}
- return {observations:rows,queuedEmail:counts?.queued??null,localAcceptedEmail:counts?.accepted??null,failedEmail:counts?.failed??null,checkedAt:rows.map(r=>r.observedAt).filter((v):v is string=>!!v).sort().at(-1)??null};
+ return {observations:rows,queuedEmail:counts?.queued??null,localAcceptedEmail:counts?.accepted??null,gmailAcceptedEmail:counts?.gmail??null,failedEmail:counts?.failed??null,checkedAt:rows.map(r=>r.observedAt).filter((v):v is string=>!!v).sort().at(-1)??null};
 }
 export async function refreshHealth(force=false):Promise<HealthSummary>{
  await checkDatabase();
@@ -72,7 +77,7 @@ export async function refreshHealth(force=false):Promise<HealthSummary>{
  pending=(async()=>{
   const checks:Check[]=[{provider:'database',state:'healthy',code:'database_verified'}];
   const storageCheck=(async():Promise<Check>=>{try{const result=await storage().probe();return {provider:'media',state:result==='local_not_initialized'?'unknown':'healthy',code:result==='neon_access'?'neon_private_access_verified':result==='local_access'?'local_private_access_verified':'local_media_not_initialized'}}catch{return {provider:'media',state:'unavailable',code:'media_access_failed'}}})();
-  const emailCheck=(async():Promise<Check>=>{try{const counts=await outboxCounts();if(counts.failed>0)return {provider:'email',state:'degraded',code:'email_outbox_attention'};return {provider:'email',state:process.env.PORTFOLIO_MAIL_MODE==='local'?'local_only':'unknown',code:process.env.PORTFOLIO_MAIL_MODE==='local'?'email_local_sink_only':'email_provider_not_configured'}}catch{return {provider:'email',state:'unavailable',code:'email_status_unavailable'}}})();
+  const emailCheck=(async():Promise<Check>=>{try{const counts=await outboxCounts();if(counts.failed>0)return {provider:'email',state:'degraded',code:'email_outbox_attention'};const mode=communicationMode();const worker=(await getPool().query<{state:string}>('SELECT state FROM portfolio.communication_runtime_health WHERE singleton=true')).rows[0];if(mode==='local'&&worker?.state==='failed')return {provider:'email',state:'degraded',code:'email_local_processing_failed'};return {provider:'email',state:mode==='local'?'local_only':mode==='gmail'&&counts.gmail>0?'healthy':'unknown',code:mode==='local'?'email_local_sink_only':mode==='gmail'&&counts.gmail>0?'email_gmail_accepted':'email_provider_not_configured'}}catch{return {provider:'email',state:'unavailable',code:'email_status_unavailable'}}})();
   checks.push(...await Promise.all([storageCheck,emailCheck,checkLocalAI()]));
   await persistHealth(checks);return observedSummary();
  })();
@@ -103,30 +108,39 @@ export async function transitionAlert(tx:PoolClient,id:string,version:number,act
  await tx.query("INSERT INTO portfolio.audit_events(actor_scope,action,subject_reference,result_code,correlation_id) VALUES('owner',$1,$2,'success',$3)",['operations.alert.'+code,id,randomUUID()]);
  const row=(await tx.query<AlertRow>(alertSelect+' WHERE a.id=$1',[id])).rows[0];return alertDto(row);
 }
-type AuditRow={event_id:string;actor_scope:string;action:string;result_code:string;correlation_id:string;occurred_at:Date;category:AuditEvent['category'];outcome:AuditEvent['outcome'];record_id:string|null;section_kind:SectionKind|null;section_revision:string|null;project_id:string|null;asset_id:string|null;alert_id:string|null};
+type AuditRow={event_id:string;actor_scope:string;action:string;result_code:string;correlation_id:string;occurred_at:Date;category:AuditEvent['category'];outcome:AuditEvent['outcome'];record_id:string|null;section_kind:SectionKind|null;section_revision:string|null;project_id:string|null;asset_id:string|null;alert_id:string|null;consultation_id:string|null;contact_id:string|null};
 export async function auditHistory(filters:z.infer<typeof auditFilterSchema>):Promise<PageResult<AuditEvent>>{
  await checkDatabase();const f=auditFilterSchema.parse(filters);
  const q=`WITH safe AS (
- SELECT e.*,CASE WHEN action LIKE 'auth.%' THEN 'security' WHEN action LIKE 'content.%' OR action LIKE 'translation.%' OR action LIKE 'media.%' OR action LIKE 'section.%' OR action LIKE 'project.%' OR action LIKE 'curation.%' OR action LIKE 'projects.%' THEN 'publication' WHEN action LIKE 'email.%' THEN 'delivery' ELSE 'integration' END category,
+ SELECT e.*,CASE WHEN action LIKE 'auth.%' THEN 'security' WHEN action LIKE 'content.%' OR action LIKE 'translation.%' OR action LIKE 'media.%' OR action LIKE 'section.%' OR action LIKE 'project.%' OR action LIKE 'curation.%' OR action LIKE 'projects.%' THEN 'publication' WHEN action LIKE 'email.%' OR action LIKE 'communication.%' OR action LIKE 'delivery.%' THEN 'delivery' WHEN action LIKE 'booking.%' OR action LIKE 'consultation.%' OR action LIKE 'availability.%' THEN 'consultation' WHEN action LIKE 'contact.%' OR action LIKE 'message.%' THEN 'message' WHEN action LIKE 'privacy.%' OR action LIKE 'retention.%' THEN 'privacy' ELSE 'integration' END category,
  CASE WHEN result_code IN ('failed','failure','invalid','denied','error') THEN 'failure' WHEN result_code IN ('success','completed','verified','confirmed','saved','revoked','accepted','cancelled') THEN 'success' ELSE 'unknown' END outcome
  FROM portfolio.audit_events e WHERE occurred_at>=now()-($3::int*interval '1 day'))
- SELECT s.*,r.record_id,rec.kind AS section_kind,sr.id AS section_revision,pr.record_id AS project_id,a.id AS asset_id,op.id AS alert_id FROM safe s
+ SELECT s.*,r.record_id,rec.kind AS section_kind,sr.id AS section_revision,pr.record_id AS project_id,a.id AS asset_id,op.id AS alert_id,b.id AS consultation_id,cm.id AS contact_id FROM safe s
  LEFT JOIN portfolio.editorial_revisions r ON s.action LIKE 'content.%' AND r.id=s.subject_reference
  LEFT JOIN portfolio.section_revisions sr ON s.action LIKE 'section.%' AND sr.id=s.subject_reference
  LEFT JOIN portfolio.section_records rec ON rec.id=sr.record_id
  LEFT JOIN portfolio.project_revisions pr ON s.action LIKE 'project.%' AND pr.id=s.subject_reference
  LEFT JOIN portfolio.editorial_assets a ON s.action LIKE 'media.%' AND a.id=s.subject_reference
+ LEFT JOIN portfolio.consultations b ON (s.action LIKE 'booking.%' OR s.action LIKE 'consultation.%') AND b.id=s.subject_reference AND b.verified_at IS NOT NULL
+ LEFT JOIN portfolio.contact_submissions cm ON (s.action LIKE 'contact.%' OR s.action LIKE 'message.%') AND cm.id=s.subject_reference AND cm.verified_at IS NOT NULL
  LEFT JOIN portfolio.operational_alerts op ON s.action LIKE 'operations.alert.%' AND op.id=s.subject_reference
  WHERE ($1='all' OR s.category=$1) AND ($2='all' OR s.outcome=$2) ORDER BY s.occurred_at DESC,s.event_id DESC LIMIT $4 OFFSET $5`;
  const rows=(await getPool().query<AuditRow>(q,[f.category,f.outcome,f.days,pageSize+1,f.page*pageSize])).rows;
- return {items:rows.slice(0,pageSize).map(r=>({id:r.event_id,category:r.category,action:r.action,actor:r.actor_scope,outcome:r.outcome,result:r.result_code,occurredAt:r.occurred_at.toISOString(),correlation:r.correlation_id,origin:r.record_id?'/admin/revisions/profile/'+r.record_id:r.section_kind&&r.section_revision?sectionOwnerPath(r.section_kind)+'?revision='+r.section_revision:r.project_id?'/admin/projects/'+r.project_id:(r.action.startsWith('curation.')||r.action.startsWith('projects.curation.')||r.action.startsWith('project.curation_'))?'/admin/projects/curation':r.asset_id?'/admin/projects/media/'+r.asset_id:r.alert_id?'/admin/operations/alerts?selected='+r.alert_id:r.category==='security'?'/admin/settings/security':null})),page:f.page,hasNext:rows.length>pageSize};
+ return {items:rows.slice(0,pageSize).map(r=>({id:r.event_id,category:r.category,action:r.action,actor:r.actor_scope,outcome:r.outcome,result:r.result_code,occurredAt:r.occurred_at.toISOString(),correlation:r.correlation_id,origin:r.record_id?'/admin/revisions/profile/'+r.record_id:r.section_kind&&r.section_revision?sectionOwnerPath(r.section_kind)+'?revision='+r.section_revision:r.project_id?'/admin/projects/'+r.project_id:(r.action.startsWith('curation.')||r.action.startsWith('projects.curation.')||r.action.startsWith('project.curation_'))?'/admin/projects/curation':r.asset_id?'/admin/projects/media/'+r.asset_id:r.alert_id?'/admin/operations/alerts?selected='+r.alert_id:r.consultation_id?'/admin/consultations/'+r.consultation_id:r.contact_id?'/admin/messages/'+r.contact_id:r.category==='consultation'?'/admin/consultations':r.category==='message'?'/admin/messages':r.category==='privacy'?'/admin/operations/privacy':r.category==='delivery'?'/admin/operations/delivery':r.category==='security'?'/admin/settings/security':null})),page:f.page,hasNext:rows.length>pageSize};
 }
 export async function dashboard():Promise<Dashboard>{
- await checkDatabase();const [draftCount,alertCount,health]=await Promise.allSettled([
+ await checkDatabase();const [draftCount,alertCount,health,bookingCount,messageCount]=await Promise.allSettled([
   getPool().query<{total:number;draft_only:number;published_with_draft:number}>(`SELECT count(*)::int total,count(*) FILTER(WHERE published_revision_id IS NULL)::int draft_only,count(*) FILTER(WHERE published_revision_id IS NOT NULL)::int published_with_draft FROM (SELECT state,draft_revision_id,published_revision_id FROM portfolio.editorial_records UNION ALL SELECT state,draft_revision_id,published_revision_id FROM portfolio.section_records UNION ALL SELECT state,draft_revision_id,published_revision_id FROM portfolio.project_records) content WHERE state<>'archived' AND draft_revision_id IS NOT NULL AND draft_revision_id IS DISTINCT FROM published_revision_id`),
   withTransaction(async tx=>{await syncSecurityAlerts(tx);return (await tx.query<{n:number}>("SELECT count(*)::int n FROM portfolio.operational_alerts WHERE state<>'resolved'")).rows[0].n}),
-  observations()
+  observations(),
+  getPool().query<{pending:number;upcoming:number;changes:number}>(`SELECT
+    (SELECT count(*)::int FROM portfolio.consultations WHERE state='pending' AND hold_expires>now() AND start_at>now()) AS pending,
+    (SELECT count(*)::int FROM portfolio.consultations WHERE state='confirmed' AND start_at>now()) AS upcoming,
+    (SELECT count(*)::int FROM portfolio.consultation_proposals p JOIN portfolio.consultations b ON b.id=p.booking_id WHERE p.state='held' AND p.expires_at>now() AND b.state='confirmed') AS changes`),
+  getPool().query<{unread:number;awaiting:number}>(`SELECT count(*) FILTER(WHERE is_unread AND state<>'archived')::int unread,
+    count(*) FILTER(WHERE state IN ('unread','read','awaiting'))::int awaiting
+   FROM portfolio.contact_submissions WHERE verified_at IS NOT NULL`)
  ]);
  const d=draftCount.status==='fulfilled'?draftCount.value.rows[0]:null;
- return {drafts:d?{total:d.total,draftOnly:d.draft_only,publishedWithDraft:d.published_with_draft}:null,alerts:alertCount.status==='fulfilled'?alertCount.value:null,observations:health.status==='fulfilled'?health.value:null};
+ return {drafts:d?{total:d.total,draftOnly:d.draft_only,publishedWithDraft:d.published_with_draft}:null,alerts:alertCount.status==='fulfilled'?alertCount.value:null,observations:health.status==='fulfilled'?health.value:null,consultations:bookingCount.status==='fulfilled'?bookingCount.value.rows[0]:null,messages:messageCount.status==='fulfilled'?messageCount.value.rows[0]:null};
 }

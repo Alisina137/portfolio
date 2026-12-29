@@ -28,4 +28,6 @@ jobs:
           node --conditions=react-server --import tsx scripts/verify-section-foundation.mjs
           node scripts/verify-phase2-b-integration.mjs
           node scripts/verify-phase3-a-integration.mjs
+          node scripts/verify-phase4-b-integration.mjs
+          node --conditions=react-server --import tsx scripts/verify-phase4-cross-role.mjs
           npm run check:launch
