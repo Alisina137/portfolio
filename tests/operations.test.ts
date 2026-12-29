@@ -49,3 +49,11 @@ test('all newly protected unauthenticated operational handlers fail closed; cros
  const response=await operationsPOST(new Request(origin+'/api/admin/operations/health/refresh',{method:'POST',headers:{origin:'https://untrusted.invalid'}}),{params:Promise.resolve({path:['health','refresh']})});
  assert.equal(response.status,403);
 });
+test('production database is separately pinned, TLS verified and runtime-only before network access',async()=>{
+ const {productionDatabaseURL}=await import('../lib/shared/production-db.mjs');
+ const host='ep-synthetic-prod.c-9.eu-central-1.aws.neon.tech',env={PORTFOLIO_RUNTIME_ENV:'production',PORTFOLIO_RELEASE_APPROVED:'true',PORTFOLIO_PRODUCTION_DATABASE_HOST:host,PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_prod'};
+ const valid='postgresql://portfolio_runtime:synthetic@'+host+'/portfolio_prod?sslmode=verify-full';
+ assert.equal(productionDatabaseURL(valid,env),valid);
+ for(const raw of [valid.replace('verify-full','require'),valid.replace('portfolio_runtime','portfolio_migrator'),valid.replace(host,HOSTED_DEV.host),valid.replace('portfolio_prod','portfolio_dev'),valid+'&options=unsafe'])assert.throws(()=>productionDatabaseURL(raw,env));
+ for(const override of [{PORTFOLIO_RELEASE_APPROVED:'false'},{PORTFOLIO_RUNTIME_ENV:'development'},{PORTFOLIO_HOSTED_DEV_APPROVED:'true'},{PORTFOLIO_PRODUCTION_DATABASE_HOST:HOSTED_DEV.host},{PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_dev'}])assert.throws(()=>productionDatabaseURL(valid,{...env,...override}));
+});

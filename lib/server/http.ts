@@ -27,7 +27,7 @@ export function fail(error:unknown):NextResponse<ApiFailure> {
   return NextResponse.json({code:e.code,messageKey:e.messageKey,requestId:randomUUID(),...(e.fieldErrors===undefined?{}:{fieldErrors:e.fieldErrors}),...(e.retryAfter===undefined?{}:{retryAfter:e.retryAfter})},{status:e.status,headers});
 }
 export async function jsonBody(request: Request, maxBytes = 64*1024):Promise<unknown> {
-  if(!(request.headers.get('content-type')??'').toLowerCase().startsWith('application/json')) throw new AppError('UNSUPPORTED_MEDIA','form.unsupported');
+  if((request.headers.get('content-type')??'').split(';',1)[0].trim().toLowerCase()!=='application/json') throw new AppError('UNSUPPORTED_MEDIA','form.unsupported');
   const len = Number(request.headers.get('content-length')??'0');
   if(!Number.isFinite(len) || len<0 || len>maxBytes) throw new AppError('PAYLOAD_TOO_LARGE','form.tooLarge');
   if(!request.body)throw new AppError('INVALID_INPUT','form.invalid');

@@ -7,7 +7,8 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
+  verification:
+    name: Portfolio verification gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -18,6 +19,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+      - name: Production dependency advisory gate
+        run: npm audit --omit=dev --audit-level=high
       - name: Type checks, isolated PostgreSQL verification and Next.js build
         env:
           PORTFOLIO_RELEASE_APPROVED: 'false'

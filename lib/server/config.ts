@@ -1,5 +1,6 @@
 import 'server-only';
 import { AppError } from './http';
+import {productionDatabaseURL} from '../shared/production-db.mjs';
 import {hostedDevURL} from '../shared/hosted-dev.mjs';
 
 export type RuntimeEnvironment = 'development' | 'test' | 'production';
@@ -25,8 +26,8 @@ export function getRuntimeDatabaseURL(): string {
     if (process.env.PORTFOLIO_RELEASE_APPROVED==='true'||!loopback.has(url.hostname) || db !== 'portfolio_' + (env === 'test' ? 'test' : 'dev') || decodeURIComponent(url.username) !== 'portfolio_runtime') {
       throw new AppError('UNAVAILABLE','service.unavailable',{status:503});
     }
-  } else if (process.env.PORTFOLIO_RELEASE_APPROVED !== 'true' || process.env.NODE_ENV !== 'production') {
-    throw new AppError('UNAVAILABLE','service.unavailable',{status:503});
+  } else {
+    try{if(process.env.NODE_ENV!=='production')throw Error();return productionDatabaseURL(value)}catch{throw new AppError('UNAVAILABLE','service.unavailable',{status:503})}
   }
   return value;
 }

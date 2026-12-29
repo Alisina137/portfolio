@@ -1,6 +1,6 @@
 # Alisina Sarwari — portfolio rebuild
 
-A bilingual (English/Dari), private-owner-managed Next.js portfolio. Phases 1–2 are development-only: protected owner access, bilingual profile/skills/experience/services/CV/contact, private media, website layout/branding/SEO/policies, and operational status. It is not a production release. Existing v1 source is retained under `legacy-v1/`; old content is not imported.
+A bilingual (English/Dari), private-owner-managed Next.js portfolio. Development-only: owner-managed bilingual content and case studies; MFA-protected admin; consultation and contact verification; private media; consent-based aggregate analytics; scoped exports; local encrypted backup and isolated recovery. It is not a production release. Existing v1 source is retained under `legacy-v1/`; old content is not imported.
 
 ## Run locally
 
@@ -30,3 +30,8 @@ Browser acceptance runs on a built local app with a dedicated Chromium runtime. 
 - [Editorial and private media](docs/PHASE1-C-EDITORIAL.md)
 - [Integration and guarded hosted development](docs/PHASE1-D-INTEGRATION.md)
 - [Phase 2 integrated editorial portfolio](docs/PHASE2-D-INTEGRATION.md)
+
+- [Phase 3 portfolio and case studies](docs/PHASE3-D-INTEGRATION.md)
+- [Phase 4 consultation, contact and communications](docs/PHASE4-D-INTEGRATION.md)
+- [Phase 5 analytics, export and recovery](docs/PHASE5-D-INTEGRATION.md)
+- [Phase 6 local acceptance and gated release checklist](docs/PHASE6-D-RELEASE-READINESS.md)

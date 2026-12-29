@@ -7,6 +7,7 @@ import {getPool,checkDatabase} from '../db';
 import {runtimeEnvironment} from '../config';
 import {backupArchive,readArchive,verifyArchiveReceipt,type SealedManifest} from './backup';
 import {fingerprint,openBackup,sha} from './backup-envelope';
+import {rekeyRetainedRecords} from './backup-rekey';
 import {backupSchemaHash,backupTableNames,type Row} from './backup-snapshot';
 export type RecoveryTarget={migrationURL:string;runtimeURL:string;directory:string;port:number};
 const guard=(target:RecoveryTarget)=>{
@@ -35,8 +36,8 @@ async function sanitize(tables:Record<string,Row[]>,latest:Row[]){
  tables.retention_ledger=[...merged.values()];
  const tombstones=new Set(tables.retention_ledger.filter(r=>r.action==='purge'||r.action==='expired_unverified').map(r=>String(r.record_id)));const keep=(id:unknown)=>!tombstones.has(String(id));
  tables.consultations=tables.consultations.filter(r=>keep(r.id)).map(r=>({...r,...(r.state==='pending'?{state:'expired',hold_expires:null,closed_at:r.closed_at??new Date().toISOString()}:{} )}));
- const bookings=new Set(tables.consultations.map(r=>r.id));tables.consultation_proposals=tables.consultation_proposals.filter(r=>bookings.has(r.booking_id)).map(r=>({...r,...(r.state==='held'?{state:'expired'}:{})}));
- tables.consultation_reservations=tables.consultation_reservations.filter(r=>bookings.has(r.booking_id)).map(r=>({...r,state:'released',expires_at:null}));
+ const bookings=new Set(tables.consultations.map(r=>r.id)),confirmed=new Set(tables.consultations.filter(r=>r.state==='confirmed').map(r=>r.id));tables.consultation_proposals=tables.consultation_proposals.filter(r=>bookings.has(r.booking_id)).map(r=>({...r,...(r.state==='held'?{state:'expired'}:{})}));
+ tables.consultation_reservations=tables.consultation_reservations.filter(r=>bookings.has(r.booking_id)).map(r=>({...r,state:r.state==='confirmed'&&r.proposal_id===null&&confirmed.has(r.booking_id)?'confirmed':'released',expires_at:null}));
  tables.booking_events=tables.booking_events.filter(r=>bookings.has(r.booking_id));
  tables.contact_submissions=tables.contact_submissions.filter(r=>keep(r.id));const contacts=new Set(tables.contact_submissions.map(r=>r.id));
  tables.privacy_requests=tables.privacy_requests.filter(r=>keep(r.id)).map(r=>({...r,token_digest:null}));
@@ -57,7 +58,7 @@ async function restoreMedia(target:RecoveryTarget,manifest:SealedManifest,privat
  }if(mapped.size!==manifest.snapshot.media.length)throw Error('recovery_media_failed');return mapped.size;
 }
 export async function verifyIsolatedRestore(backupId:string,privateKey:Buffer,target:RecoveryTarget){
- guard(target);await checkDatabase();if(!/^[a-f0-9-]{36}$/.test(backupId))throw Error('recovery_invalid_id');const start=Date.now(),source=getPool(),row=(await source.query("SELECT id,manifest_hash,key_fingerprint FROM portfolio.backup_manifests WHERE id=$1 AND state='verified' AND expires_at>now()",[backupId])).rows[0];if(!row)throw Error('recovery_manifest_unavailable');
+ guard(target);await checkDatabase();if(!/^[a-f0-9-]{36}$/.test(backupId))throw Error('recovery_invalid_id');const start=performance.now(),source=getPool(),row=(await source.query("SELECT id,manifest_hash,key_fingerprint FROM portfolio.backup_manifests WHERE id=$1 AND state='verified' AND expires_at>now()",[backupId])).rows[0];if(!row)throw Error('recovery_manifest_unavailable');
  const client=new Client({connectionString:target.migrationURL,connectionTimeoutMillis:5000,options:'-c search_path=portfolio,public -c statement_timeout=20000'}),runtime=new Client({connectionString:target.runtimeURL,connectionTimeoutMillis:5000});
  let rowCount=0,mediaCount=0,tombstones=0,permissionChecks=0,code='restore_verification_failed';
  try{
@@ -68,7 +69,7 @@ export async function verifyIsolatedRestore(backupId:string,privateKey:Buffer,ta
   await client.connect();const marker=(await client.query("SELECT environment_kind,current_user AS role,current_database() AS db FROM portfolio.portfolio_environment WHERE singleton")).rows[0];if(marker.environment_kind!=='test'||marker.role!=='portfolio_migrator'||marker.db!=='portfolio_test')throw Error('recovery_target_rejected');
   const names=await backupTableNames(client as unknown as PoolClient),allowed=safeNames(names),provided=Object.keys(manifest.snapshot.tables);if(provided.length!==names.length||provided.some(x=>!allowed.has(x))||manifest.snapshot.schemaHash!==await backupSchemaHash(client as unknown as PoolClient,names))throw Error('recovery_schema_mismatch');
   for(const table of [...names,...ownedTables])if(await exists(client,table)){const expected=seeds.has(table)?1:0;if(await count(client,table)!==expected)throw Error('recovery_target_not_empty');}
-  const latest=(await source.query<{data:string}>('SELECT row_to_json(r)::text data FROM portfolio.retention_ledger r')).rows.map(r=>JSON.parse(r.data) as Row);const t=manifest.snapshot.tables;tombstones=await sanitize(t,latest);
+  const latest=(await source.query<{data:string}>('SELECT row_to_json(r)::text data FROM portfolio.retention_ledger r')).rows.map(r=>JSON.parse(r.data) as Row);const t=manifest.snapshot.tables;tombstones=await sanitize(t,latest);await rekeyRetainedRecords(manifest.snapshot,target.directory);
   await client.query('BEGIN');
   try{
    for(const table of names){const rows=t[table];if(!Array.isArray(rows))throw Error('recovery_manifest_invalid');if(derived.has(table))continue;
@@ -96,8 +97,8 @@ export async function verifyIsolatedRestore(backupId:string,privateKey:Buffer,ta
     (SELECT generation=0 FROM portfolio.publication_generation WHERE singleton) AS publication`)).rows[0];
   if(await exists(client,'analytics_config'))p.consent=(await runtime.query('SELECT NOT enabled AS disabled FROM portfolio.analytics_config WHERE singleton')).rows[0]?.disabled;
   permissionChecks=Object.keys(p).length;if(Object.values(p).some(x=>x!==true))throw Error('recovery_permission_failed');
-  code='restore_verified';await source.query(`INSERT INTO portfolio.backup_restore_tests(backup_id,state,duration_ms,row_count,media_count,tombstones_count,permission_checks,safe_code) VALUES($1,'passed',$2,$3,$4,$5,$6,$7)`,[backupId,Date.now()-start,rowCount,mediaCount,tombstones,permissionChecks,code]);
-  return {passed:true,rows:rowCount,media:mediaCount,tombstones,permissionChecks,durationMs:Date.now()-start};
- }catch(e){code=e instanceof Error&&/^recovery_[a-z_]{1,60}$/.test(e.message)?e.message:'restore_verification_failed';await source.query("INSERT INTO portfolio.backup_restore_tests(backup_id,state,duration_ms,row_count,media_count,tombstones_count,permission_checks,safe_code) VALUES($1,'failed',$2,$3,$4,$5,$6,$7)",[backupId,Date.now()-start,rowCount,mediaCount,tombstones,permissionChecks,code]).catch(()=>{});throw Error(code);}
+  code='restore_verified';await source.query(`INSERT INTO portfolio.backup_restore_tests(backup_id,state,duration_ms,row_count,media_count,tombstones_count,permission_checks,safe_code) VALUES($1,'passed',$2,$3,$4,$5,$6,$7)`,[backupId,Math.round(performance.now()-start),rowCount,mediaCount,tombstones,permissionChecks,code]);
+  return {passed:true,rows:rowCount,media:mediaCount,tombstones,permissionChecks,durationMs:Math.round(performance.now()-start)};
+ }catch(e){code=e instanceof Error&&/^recovery_[a-z_]{1,60}$/.test(e.message)?e.message:'restore_verification_failed';await source.query("INSERT INTO portfolio.backup_restore_tests(backup_id,state,duration_ms,row_count,media_count,tombstones_count,permission_checks,safe_code) VALUES($1,'failed',$2,$3,$4,$5,$6,$7)",[backupId,Math.round(performance.now()-start),rowCount,mediaCount,tombstones,permissionChecks,code]).catch(()=>{});throw Error(code);}
  finally{await runtime.end().catch(()=>{});await client.end().catch(()=>{});}
 }

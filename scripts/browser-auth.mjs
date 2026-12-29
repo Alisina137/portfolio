@@ -32,8 +32,14 @@ try{
  }
  const context=await browser.newContext({viewport:{width:390,height:850},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/admin/settings/profile');await page.waitForURL(/\/admin\/sign-in/);assert.equal((await page.request.get(origin+'/api/admin/me')).status(),401);
- await page.goto(invite);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();
- await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();const secret=(await page.locator('code').first().textContent()).trim();assert.ok(secret);assert.ok((await page.url()).indexOf('#')<0);
+ await page.goto(invite);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);
+ await page.getByRole('button',{name:'Show new password',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');await page.getByRole('button',{name:'Hide new password',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'password');
+ await page.getByRole('button',{name:'Show confirm new password',exact:true}).click();assert.equal(await page.locator('input[name=confirm]').getAttribute('type'),'text');await page.getByRole('button',{name:'Hide confirm new password',exact:true}).click();assert.equal(await page.locator('input[name=confirm]').getAttribute('type'),'password');
+ await page.getByRole('button',{name:'Cancel setup',exact:true}).click();await page.getByRole('dialog',{name:'Cancel secure setup?'}).getByRole('button',{name:'Keep setup open'}).click();assert.equal(await page.locator('input[name=password]').inputValue(),password);
+ await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();const secret=(await page.locator('code').first().textContent()).trim();assert.ok(secret);assert.ok((await page.url()).indexOf('#')<0);await page.getByRole('button',{name:'Hide setup key'}).click();assert.equal(await page.locator('code').count(),0);assert.equal(await page.getByRole('button',{name:'Copy key',exact:true}).isEnabled(),false);await page.getByRole('button',{name:'Show setup key'}).click();assert.equal((await page.locator('code').first().textContent()).trim(),secret);
+ await context.grantPermissions(['clipboard-read','clipboard-write'],{origin});await page.getByRole('button',{name:'Copy key',exact:true}).click();await page.getByText('Setup key copied. Keep it private.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),secret);
+
  const totp=createOTP(base32.decode(secret)),currentStep=()=>Math.floor(Date.now()/30000);let lastStep=currentStep()-1;
  async function nextCode(){const step=Math.max(lastStep+1,currentStep());while(currentStep()+1<step)await new Promise(resolve=>setTimeout(resolve,200));lastStep=step;return totp.hotp(step)}
  const code=await nextCode();

@@ -1,0 +1,22 @@
+{
+  "approved_zip_sha256": "8c00c688bf3ace0804b5eb94ec9d6383ad157b41ed3b213a43a7096da9a7922e",
+  "baseline_commit": "d4004e985969e7a10fffe7a45d9636db6b8cc776",
+  "baseline_tree": "d28b1074913a15f8d00a6f27b7d7d957738ed27c",
+  "counts": {
+    "destinations": 104,
+    "actions": 1369,
+    "features": 40,
+    "business_rules": 53,
+    "acceptance": 430,
+    "api": 37,
+    "entity": 49,
+    "journeys": 15
+  },
+  "literal_source_label_candidates": 385,
+  "test_label_candidates": 182,
+  "independent_action_branch_passes_claimed": 0,
+  "prior_exact_main_workflow_runs": [
+    52528626610,
+    52528626716
+  ]
+}
