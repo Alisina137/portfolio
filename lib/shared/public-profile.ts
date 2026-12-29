@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Locale } from './i18n';
+import type {PublicSectionMap} from './phase2/sections';
 
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 // Never accept arbitrary URLs, public bucket keys, draft references or paths outside the publication-aware route.
@@ -25,11 +26,12 @@ export type PublicSnapshot = {
   locale: Locale;
   generation: string;
   profile: PublicProfile | null;
+  sections: PublicSectionMap;
   publishedAt: string | null;
 };
 export type PublicSnapshotState = {status:'ready'; snapshot:PublicSnapshot; etag: string} | {status:'unavailable'};
 export function emptyPublicSnapshot(locale: Locale): PublicSnapshot {
-  return {schemaVersion:1, locale, generation:'0', profile:null, publishedAt:null};
+  return {schemaVersion:1, locale, generation:'0', profile:null, sections:{}, publishedAt:null};
 }
 export function publicSnapshotETag(snapshot: PublicSnapshot) {
   return '"portfolio-profile-' + snapshot.locale + '-' + snapshot.generation + '"';

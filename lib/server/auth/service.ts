@@ -104,6 +104,8 @@ export async function ownerEntry(request:Request,action:string,input:unknown):Pr
   const raw=token(b.token),proof=token(b.proof);
   return withTransaction(async tx=>{const o=await identity(tx);if(!o||o.status!=='active')throw invalid();const c=await getChallenge(tx,o,raw,'email-link','issued');
    const signed=await requireFreshOwner(request,'security.email-confirm:'+c.id,proof,tx);if(signed.userId!==o.id||!c.pending_email_cipher)throw invalid();const email=decrypt('email:'+o.id,c.pending_email_cipher);
+   const collision=await tx.query(`SELECT 1 FROM portfolio.section_public_snapshots s JOIN portfolio.section_records r ON r.kind=s.kind CROSS JOIN LATERAL jsonb_array_elements(COALESCE(s.projection->'channels','[]'::jsonb)) c WHERE s.kind='contact' AND r.state='published' AND c->>'kind'='email' AND lower(c->>'href')=lower('mailto:'||$1) LIMIT 1`,[email]);
+   if(collision.rowCount)throw new AppError('INVALID_INPUT','security.emailPublicContactConflict');
    await tx.query('UPDATE portfolio.ba_user SET email=$2,"emailVerified"=true,"updatedAt"=now() WHERE id=$1',[o.auth_user_id,email]);await tx.query('UPDATE portfolio.owner_identity SET email=$2 WHERE id=$1',[o.id,email]);await queueMail(tx,'email-changed',o.email,'/admin/sign-in');await revokeAll(tx,o);await audit(tx,'auth.email_change','confirmed',o.id,true);return out({next:'/admin/sign-in'},[entry('',0),session('',0)]);
   });
  }

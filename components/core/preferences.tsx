@@ -14,10 +14,12 @@ export function ThemeControl({locale='en',panel,theme,onChange}:{locale?:Locale;
  function select(v:Theme){onChange(v);document.documentElement.dataset.theme=v;document.cookie='portfolio-'+panel+'-theme='+v+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');}
  return <label className="theme-control"><span className="sr-only">{t.theme}</span><select className="theme-select" aria-label={t.theme} value={theme} onChange={e=>select(e.currentTarget.value as Theme)}>{(['light','dark','system'] as Theme[]).map(v=><option key={v} value={v}>{t[v]}</option>)}</select></label>;
 }
+const publicSuffix=(path:string)=>{const suffix=path.replace(/^\/(?:en|fa)(?=\/|$)/,'');return ['/privacy','/terms','/cv'].includes(suffix)?suffix:'';};
+const safeAnchor=(hash:string)=>/^#(?:about|services|contact|skills|experience|cv|policy-section-\d{1,3}|skill-[0-9a-f-]{36})$/.test(hash)?hash:'';
 export function LanguageSwitch({locale}:{locale:Locale}){
  const next=locale==='en'?'fa':'en',path=usePathname(),router=useRouter();
  const [hash,setHash]=useState('');
- useEffect(()=>{const update=()=>setHash(location.hash==='#about'?'#about':'');update();window.addEventListener('hashchange',update);window.addEventListener('popstate',update);return()=>{window.removeEventListener('hashchange',update);window.removeEventListener('popstate',update);};},[path]);
- const dest=localePath(next)+hash;
- return <Link href={dest} onClick={event=>{document.cookie='portfolio-public-locale='+next+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');const current=localePath(next)+(location.hash==='#about'?'#about':'');if(current!==dest&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();router.push(current);}}} className="button compact ghost" aria-label={next==='fa'?'Dari — دری':'English'} lang={next}>{next==='fa'?'دری':'EN'}</Link>;
+ useEffect(()=>{const update=()=>setHash(safeAnchor(location.hash));update();window.addEventListener('hashchange',update);window.addEventListener('popstate',update);return()=>{window.removeEventListener('hashchange',update);window.removeEventListener('popstate',update);};},[path]);
+ const suffix=publicSuffix(path),dest=localePath(next,suffix)+hash;
+ return <Link href={dest} onClick={event=>{document.cookie='portfolio-public-locale='+next+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');const current=localePath(next,publicSuffix(location.pathname))+safeAnchor(location.hash);if(current!==dest&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&event.button===0){event.preventDefault();router.push(current);}}} className="button compact ghost" aria-label={next==='fa'?'Dari — دری':'English'} lang={next}>{next==='fa'?'دری':'EN'}</Link>;
 }

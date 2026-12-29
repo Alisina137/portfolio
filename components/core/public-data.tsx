@@ -48,3 +48,5 @@ export function PublicSnapshotProvider({locale,initial,children}:{locale:Locale;
  return <Context.Provider value={{snapshot,loading,offline,stale,unavailable,refreshing,refresh}}>{children}</Context.Provider>;
 }
 export function usePublicSnapshot(){const context=useContext(Context);if(!context)throw new Error('Public snapshot context required');return context;}
+
+export function useOptionalPublicSnapshot(){return useContext(Context);}

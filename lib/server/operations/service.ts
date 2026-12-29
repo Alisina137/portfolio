@@ -1,4 +1,5 @@
 import 'server-only';
+import {sectionOwnerPath,type SectionKind} from '@/lib/shared/phase2/sections';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {getPool,checkDatabase,withTransaction} from '../db';
@@ -102,24 +103,26 @@ export async function transitionAlert(tx:PoolClient,id:string,version:number,act
  await tx.query("INSERT INTO portfolio.audit_events(actor_scope,action,subject_reference,result_code,correlation_id) VALUES('owner',$1,$2,'success',$3)",['operations.alert.'+code,id,randomUUID()]);
  const row=(await tx.query<AlertRow>(alertSelect+' WHERE a.id=$1',[id])).rows[0];return alertDto(row);
 }
-type AuditRow={event_id:string;actor_scope:string;action:string;result_code:string;correlation_id:string;occurred_at:Date;category:AuditEvent['category'];outcome:AuditEvent['outcome'];record_id:string|null;asset_id:string|null;alert_id:string|null};
+type AuditRow={event_id:string;actor_scope:string;action:string;result_code:string;correlation_id:string;occurred_at:Date;category:AuditEvent['category'];outcome:AuditEvent['outcome'];record_id:string|null;section_kind:SectionKind|null;section_revision:string|null;asset_id:string|null;alert_id:string|null};
 export async function auditHistory(filters:z.infer<typeof auditFilterSchema>):Promise<PageResult<AuditEvent>>{
  await checkDatabase();const f=auditFilterSchema.parse(filters);
  const q=`WITH safe AS (
- SELECT e.*,CASE WHEN action LIKE 'auth.%' THEN 'security' WHEN action LIKE 'content.%' OR action LIKE 'translation.%' OR action LIKE 'media.%' THEN 'publication' WHEN action LIKE 'email.%' THEN 'delivery' ELSE 'integration' END category,
+ SELECT e.*,CASE WHEN action LIKE 'auth.%' THEN 'security' WHEN action LIKE 'content.%' OR action LIKE 'translation.%' OR action LIKE 'media.%' OR action LIKE 'section.%' THEN 'publication' WHEN action LIKE 'email.%' THEN 'delivery' ELSE 'integration' END category,
  CASE WHEN result_code IN ('failed','failure','invalid','denied','error') THEN 'failure' WHEN result_code IN ('success','completed','verified','confirmed','saved','revoked','accepted','cancelled') THEN 'success' ELSE 'unknown' END outcome
  FROM portfolio.audit_events e WHERE occurred_at>=now()-($3::int*interval '1 day'))
- SELECT s.*,r.record_id,a.id AS asset_id,op.id AS alert_id FROM safe s
+ SELECT s.*,r.record_id,rec.kind AS section_kind,sr.id AS section_revision,a.id AS asset_id,op.id AS alert_id FROM safe s
  LEFT JOIN portfolio.editorial_revisions r ON s.action LIKE 'content.%' AND r.id=s.subject_reference
+ LEFT JOIN portfolio.section_revisions sr ON s.action LIKE 'section.%' AND sr.id=s.subject_reference
+ LEFT JOIN portfolio.section_records rec ON rec.id=sr.record_id
  LEFT JOIN portfolio.editorial_assets a ON s.action LIKE 'media.%' AND a.id=s.subject_reference
  LEFT JOIN portfolio.operational_alerts op ON s.action LIKE 'operations.alert.%' AND op.id=s.subject_reference
  WHERE ($1='all' OR s.category=$1) AND ($2='all' OR s.outcome=$2) ORDER BY s.occurred_at DESC,s.event_id DESC LIMIT $4 OFFSET $5`;
  const rows=(await getPool().query<AuditRow>(q,[f.category,f.outcome,f.days,pageSize+1,f.page*pageSize])).rows;
- return {items:rows.slice(0,pageSize).map(r=>({id:r.event_id,category:r.category,action:r.action,actor:r.actor_scope,outcome:r.outcome,result:r.result_code,occurredAt:r.occurred_at.toISOString(),correlation:r.correlation_id,origin:r.record_id?'/admin/revisions/profile/'+r.record_id:r.asset_id?'/admin/projects/media/'+r.asset_id:r.alert_id?'/admin/operations/alerts?selected='+r.alert_id:r.category==='security'?'/admin/settings/security':null})),page:f.page,hasNext:rows.length>pageSize};
+ return {items:rows.slice(0,pageSize).map(r=>({id:r.event_id,category:r.category,action:r.action,actor:r.actor_scope,outcome:r.outcome,result:r.result_code,occurredAt:r.occurred_at.toISOString(),correlation:r.correlation_id,origin:r.record_id?'/admin/revisions/profile/'+r.record_id:r.section_kind&&r.section_revision?sectionOwnerPath(r.section_kind)+'?revision='+r.section_revision:r.asset_id?'/admin/projects/media/'+r.asset_id:r.alert_id?'/admin/operations/alerts?selected='+r.alert_id:r.category==='security'?'/admin/settings/security':null})),page:f.page,hasNext:rows.length>pageSize};
 }
 export async function dashboard():Promise<Dashboard>{
  await checkDatabase();const [draftCount,alertCount,health]=await Promise.allSettled([
-  getPool().query<{total:number;draft_only:number;published_with_draft:number}>(`SELECT count(*)::int total,count(*) FILTER(WHERE published_revision_id IS NULL)::int draft_only,count(*) FILTER(WHERE published_revision_id IS NOT NULL)::int published_with_draft FROM portfolio.editorial_records WHERE state<>'archived' AND draft_revision_id IS NOT NULL AND draft_revision_id IS DISTINCT FROM published_revision_id`),
+  getPool().query<{total:number;draft_only:number;published_with_draft:number}>(`SELECT count(*)::int total,count(*) FILTER(WHERE published_revision_id IS NULL)::int draft_only,count(*) FILTER(WHERE published_revision_id IS NOT NULL)::int published_with_draft FROM (SELECT state,draft_revision_id,published_revision_id FROM portfolio.editorial_records UNION ALL SELECT state,draft_revision_id,published_revision_id FROM portfolio.section_records) content WHERE state<>'archived' AND draft_revision_id IS NOT NULL AND draft_revision_id IS DISTINCT FROM published_revision_id`),
   withTransaction(async tx=>{await syncSecurityAlerts(tx);return (await tx.query<{n:number}>("SELECT count(*)::int n FROM portfolio.operational_alerts WHERE state<>'resolved'")).rows[0].n}),
   observations()
  ]);
