@@ -1,5 +1,5 @@
 import {z} from 'zod';
-export const providerNames=['database','media','email','local_ai'] as const;
+export const providerNames=['database','media','email','local_ai','backup'] as const;
 export type ProviderName=typeof providerNames[number];
 export const providerStates=['healthy','degraded','unavailable','unknown','disabled','local_only'] as const;
 export type ProviderState=typeof providerStates[number];

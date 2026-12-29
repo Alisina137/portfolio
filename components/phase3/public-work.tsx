@@ -2,6 +2,8 @@
 import Link from 'next/link';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {DataSkeleton,ErrorState,Panel} from '@/components/core/ui';
+import {Icon} from '@/components/core/icons';
+import {hydratedControl} from '@/components/core/hydration-control';
 import {usePublicSnapshot} from '@/components/core/public-data';
 import type {Locale} from '@/lib/shared/i18n';
 import {publicLabels} from '@/lib/shared/i18n';
@@ -21,7 +23,7 @@ export function ProjectImage({image,locale,large=false}:{image:PublicProjectCard
  const t=projectCopy[locale],url=image?.url??'', [failed,setFailed]=useState(false),classification=classificationLabel(locale,image?.classification);
  useEffect(()=>setFailed(false),[url]);
  return <div className={'project-cover'+(large?' project-cover-large':'')}>
-  {image&&safeProjectImage(image.url)&&!failed?<><img src={image.url} alt={image.alt} loading="lazy" decoding="async" onError={()=>setFailed(true)}/>{classification&&<span className="project-media-label">{classification}</span>}</>:<span className="project-cover-empty muted"><svg width="30" height="30" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.4" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 16 5-5 5 5 3-3 5 5"/><circle cx="15" cy="8" r="1.5"/></svg>{image?t.unavailableImage:t.noCover}</span>}
+  {image&&safeProjectImage(image.url)&&!failed?<><img src={image.url} alt={image.alt} loading="lazy" decoding="async" onError={()=>setFailed(true)}/>{classification&&<span className="project-media-label">{classification}</span>}</>:<span className="project-cover-empty muted"><Icon name="image" size={30}/>{image?t.unavailableImage:t.noCover}</span>}
  </div>;
 }
 function ProjectCard({project,locale,flagship=false,onOpen,instance}:{project:PublicProjectCard;locale:Locale;flagship?:boolean;onOpen?:(id:string)=>void;instance:string}){
@@ -33,7 +35,7 @@ function ProjectCard({project,locale,flagship=false,onOpen,instance}:{project:Pu
    <h3><Link href={projectHref(locale,project.slug)} id={key} className="project-card-link" onClick={()=>onOpen?.(key)}>{project.title}</Link></h3>
    <p className="project-summary muted">{project.summary}</p>
    {project.technologies.length>0&&<ul className="project-tech-list" aria-label={t.technologies}>{project.technologies.slice(0,4).map((v,i)=><li key={i}>{v}</li>)}</ul>}
-   <Link href={projectHref(locale,project.slug)} className="project-read-link" aria-label={t.caseStudy+' — '+project.title} onClick={()=>onOpen?.(key)}>{t.caseStudy}<span aria-hidden="true">{locale==='fa'?'←':'→'}</span></Link>
+   <Link href={projectHref(locale,project.slug)} className="project-read-link" aria-label={t.caseStudy+' — '+project.title} onClick={()=>onOpen?.(key)}>{t.caseStudy}<Icon name="arrow-right" className="directional-icon"/></Link>
   </div>
  </article>;
 }
@@ -65,16 +67,16 @@ export function WorkSection({locale}:{locale:Locale}){
  const clear=()=>modify({query:'',platform:'',status:'',limit:PAGE_SIZE});
  const uncuratedPreview=!listing.flagship&&!listing.featured.length?listing.remaining.slice(0,3):[];
  const showResults=filters.expanded&&restored;
- return <section className="section stack-lg work-section public-editorial-section" id="work" aria-labelledby="work-heading"><PublicSectionHeading locale={locale} index="01" title={t.work} titleId="work-heading" description={t.workIntro} action={!!listing.all.length&&<button className="button work-list-toggle" type="button" aria-expanded={filters.expanded} aria-controls="all-projects" onClick={()=>modify({expanded:!filters.expanded})}>{filters.expanded?t.hideAll:t.viewAll}<span aria-hidden="true" className="work-toggle-icon">{filters.expanded?'−':'+'}</span></button>}/>
+ return <section className="section stack-lg work-section public-editorial-section" id="work" aria-labelledby="work-heading"><PublicSectionHeading locale={locale} index="01" title={t.work} titleId="work-heading" description={t.workIntro} action={!!listing.all.length&&<button className="button work-list-toggle" type="button" aria-expanded={filters.expanded} aria-controls="all-projects" onClick={()=>modify({expanded:!filters.expanded})}>{filters.expanded?t.hideAll:t.viewAll}<Icon name={filters.expanded?'minus':'plus'} className="work-toggle-icon"/></button>}/>
   {!snapshot?<Panel>{view.unavailable?<ErrorState title={publicLabels[locale].generalError} retry={publicLabels[locale].retry} onRetry={()=>void view.refresh()}/>:<DataSkeleton shape="list" label={publicLabels[locale].updating}/>}</Panel>:!listing.all.length?<PublicEmpty title={t.none} description={t.noneDescription} kind="work"/>:<>
    {listing.flagship&&<ProjectCard project={listing.flagship} locale={locale} flagship onOpen={saveReturn} instance="flagship"/>}
    {!!(listing.featured.length||uncuratedPreview.length)&&<div className="stack public-featured"><h3 className="public-subheading">{listing.featured.length?t.featured:t.browse}</h3><div className="project-featured-rail" ref={rail} data-featured-rail>{(listing.featured.length?listing.featured:uncuratedPreview).map(p=><ProjectCard key={p.id} project={p} locale={locale} onOpen={saveReturn} instance="featured"/>)}</div></div>}
    <div id="all-projects" hidden={!showResults} className="stack-lg">
     <h3 className="public-subheading">{t.all}</h3>
     <div className="project-filters panel">
-     <label className="field"><span className="label">{t.search}</span><input className="input" type="search" value={filters.query} maxLength={180} placeholder={t.searchHint} onChange={e=>modify({query:e.currentTarget.value,limit:PAGE_SIZE})}/></label>
-     <label className="field"><span className="label">{t.platform}</span><select className="select" value={platform} onChange={e=>modify({platform:e.currentTarget.value,limit:PAGE_SIZE})}><option value="">{t.allPlatforms}</option>{platforms.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
-     <label className="field"><span className="label">{t.status}</span><select className="select" value={filters.status} onChange={e=>modify({status:e.currentTarget.value,limit:PAGE_SIZE})}><option value="">{t.allStatuses}</option><option value="completed">{t.completed}</option><option value="in-development">{t['in-development']}</option></select></label>
+     <label className="field"><span className="label">{t.search}</span><input className="input" data-portfolio-hydration-control="true" ref={hydratedControl} type="search" value={filters.query} maxLength={180} placeholder={t.searchHint} onChange={e=>modify({query:e.currentTarget.value,limit:PAGE_SIZE})}/></label>
+     <label className="field"><span className="label">{t.platform}</span><select className="select" data-portfolio-hydration-control="true" ref={hydratedControl} value={platform} onChange={e=>modify({platform:e.currentTarget.value,limit:PAGE_SIZE})}><option value="">{t.allPlatforms}</option>{platforms.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
+     <label className="field"><span className="label">{t.status}</span><select className="select" data-portfolio-hydration-control="true" ref={hydratedControl} value={filters.status} onChange={e=>modify({status:e.currentTarget.value,limit:PAGE_SIZE})}><option value="">{t.allStatuses}</option><option value="completed">{t.completed}</option><option value="in-development">{t['in-development']}</option></select></label>
      <button className="button" type="button" disabled={!effectiveFilters.query&&!platform&&!filters.status} onClick={clear}>{t.clear}</button>
     </div>
     <p className="small muted" role="status" aria-live="polite">{t.results(page.items.length,page.total)}</p>

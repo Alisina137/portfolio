@@ -1,7 +1,7 @@
-import { mkdir,readFile,writeFile,access,mkdtemp } from 'node:fs/promises';
+import { mkdir,readFile,writeFile,access,mkdtemp,readdir } from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,generateKeyPairSync,createPublicKey} from 'node:crypto';
 import net from 'node:net';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
@@ -29,6 +29,24 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
   secrets={superPassword:randomSecret(),migratorPassword:randomSecret(),runtimePassword:randomSecret(),authSecret:randomSecret()};
   await writeFile(secretsPath,JSON.stringify(secrets,null,2)+'\n',{mode:0o600,flag:'wx'});
  }
+ // Owner-held recovery key is separate from the auth/DB credentials.
+ // Runtime receives only the public key; never the private key.
+ const backupDirectory=kind==='test'?path.join(directory,'archive'):path.join(base,'archive-development');
+ const privateBackupDirectory=path.join(directory,'private-backup');
+ await mkdir(backupDirectory,{recursive:true,mode:0o700});
+ await mkdir(privateBackupDirectory,{recursive:true,mode:0o700});
+ const privateKeyPath=path.join(privateBackupDirectory,'recovery-key.pem'),publicKeyPath=path.join(privateBackupDirectory,'public-key.pem');
+ if(!await exists(publicKeyPath)&&!await exists(privateKeyPath)){
+  if((await readdir(backupDirectory)).length)throw new Error('Existing archive has no recovery public key. Preserve archive; restore the original public key.');
+  const pair=generateKeyPairSync('rsa',{modulusLength:3072,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+  await writeFile(privateKeyPath,pair.privateKey,{mode:0o600,flag:'wx'});
+  await writeFile(publicKeyPath,pair.publicKey,{mode:0o600,flag:'wx'});
+ }
+ if(!await exists(publicKeyPath))await writeFile(publicKeyPath,createPublicKey(await readFile(privateKeyPath,'utf8')).export({type:'spki',format:'pem'}).toString(),{mode:0o600,flag:'wx'});
+ const backupPublicKey=(await readFile(publicKeyPath,'utf8')).trim()+'\n';
+ const parsedBackupKey=createPublicKey(backupPublicKey);
+ if(parsedBackupKey.asymmetricKeyType!=='rsa'||(parsedBackupKey.asymmetricKeyDetails?.modulusLength??0)<3072)throw new Error('Invalid backup public key. Preserve the original archive and key.');
+ if(await exists(privateKeyPath)&&createPublicKey(await readFile(privateKeyPath,'utf8')).export({type:'spki',format:'pem'}).toString().trim()!==parsedBackupKey.export({type:'spki',format:'pem'}).toString().trim())throw new Error('Backup key mismatch. Preserve the original archive and key; do not regenerate.');
  let startupLog='';
  const cluster=new EmbeddedPostgres({databaseDir:dataDir,user:'portfolio_local_admin',password:secrets.superPassword,port:selectedPort,persistent:true,autoRehydrateSymlinks:true,authMethod:'scram-sha-256',postgresFlags:['-c','listen_addresses=127.0.0.1','-c','unix_socket_directories=','-c','log_statement=none'],onLog:message=>{startupLog=(startupLog+String(message)).slice(-4000);},onError:()=>{}});
  let started=false;
@@ -62,7 +80,7 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
   const migrationURL=cstr('portfolio_migrator',secrets.migratorPassword,selectedPort,dbName);
   await migrateLocal({migrationURL,kind});
   const runtimeURL=cstr('portfolio_runtime',secrets.runtimePassword,selectedPort,dbName);
-  return {runtimeURL,migrationURL,directory,dataDir,port:selectedPort,stop:async()=>{if(started){started=false;await cluster.stop();}},
-   env:{PORTFOLIO_RUNTIME_ENV:kind,PORTFOLIO_HOSTED_DEV_APPROVED:'false',PORTFOLIO_MEDIA_MODE:'local',PORTFOLIO_NEON_DEV_STORAGE_APPROVED:'false',...(kind==='test'?{PORTFOLIO_OLLAMA_ENABLED:'false'}:{}),PORTFOLIO_DATABASE_URL:runtimeURL,PORTFOLIO_APP_ORIGIN:'http://localhost:'+webPort,PORTFOLIO_AUTH_SECRET:secrets.authSecret,PORTFOLIO_RELEASE_APPROVED:'false',PORTFOLIO_MAIL_MODE:'local',PORTFOLIO_MAIL_SINK_DIRECTORY:path.join(directory,'mail'),PORTFOLIO_DEV_MEDIA_DIRECTORY:path.join(directory,'media')}};
+  return {runtimeURL,migrationURL,directory,dataDir,backupPrivateKeyPath:privateKeyPath,port:selectedPort,stop:async()=>{if(started){started=false;await cluster.stop();}},
+   env:{PORTFOLIO_RUNTIME_ENV:kind,PORTFOLIO_HOSTED_DEV_APPROVED:'false',PORTFOLIO_MEDIA_MODE:'local',PORTFOLIO_NEON_DEV_STORAGE_APPROVED:'false',...(kind==='test'?{PORTFOLIO_OLLAMA_ENABLED:'false'}:{}),PORTFOLIO_DATABASE_URL:runtimeURL,PORTFOLIO_APP_ORIGIN:'http://localhost:'+webPort,PORTFOLIO_AUTH_SECRET:secrets.authSecret,PORTFOLIO_RELEASE_APPROVED:'false',PORTFOLIO_MAIL_MODE:'local',PORTFOLIO_MAIL_SINK_DIRECTORY:path.join(directory,'mail'),PORTFOLIO_DEV_MEDIA_DIRECTORY:path.join(directory,'media'),PORTFOLIO_BACKUP_DIRECTORY:backupDirectory,PORTFOLIO_BACKUP_PUBLIC_KEY:backupPublicKey}};
  }catch(e){if(started){try{await cluster.stop();}catch{}}throw e;}
 }

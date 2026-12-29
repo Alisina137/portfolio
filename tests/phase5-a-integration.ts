@@ -1,0 +1,150 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createOTP} from '@better-auth/utils/otp';
+import {base32} from '@better-auth/utils/base32';
+import {getPool,withTransaction} from '../lib/server/db';
+import {digest} from '../lib/server/auth/crypto';
+import {issueActivation} from '../lib/server/auth/private-cli';
+import {POST as authEntry} from '../app/api/owner/[action]/route';
+import {POST as authAdmin} from '../app/api/admin/[action]/route';
+import {GET as analyticsGET,POST as analyticsPOST} from '../app/api/admin/analytics/[[...path]]/route';
+import {GET as sectionGET,PATCH as sectionPATCH,POST as sectionPOST} from '../app/api/admin/sections/[[...path]]/route';
+import {GET as consentGET,POST as consentPOST} from '../app/api/public/consent/route';
+import {POST as eventPOST} from '../app/api/public/analytics/events/route';
+import {activationScope,defaultAnalyticsRange} from '../lib/shared/phase5/analytics';
+import {blankPolicies} from '../lib/shared/phase2/c';
+import {sectionActionScope} from '../lib/shared/phase2/sections';
+import {publishProfiles} from '../lib/server/public-profile';
+import {blankProject,projectActionScope} from '../lib/shared/phase3/projects';
+import {createProject,reviewProject,publishProject,archiveProject} from '../lib/server/phase3/projects';
+import {pruneAnalytics} from '../lib/server/phase5/analytics';
+import {websiteRobots} from '../lib/server/phase2/website-public';
+
+const origin='http://localhost:3000',email='analytics-owner@fixture.invalid',password='Synthetic-Analytics-Owner-814!';
+const ownerJar=new Map<string,string>();
+const guestJar=new Map<string,string>();
+const cookieString=(jar:Map<string,string>)=>[...jar].map(([k,v])=>k+'='+v).join('; ');
+const request=(url:string,method='GET',body?:unknown,jar?:Map<string,string>,extra:Record<string,string>={})=>new Request(origin+url,{method,headers:{origin,'content-type':'application/json','user-agent':'Mozilla/5.0 Chrome/149.0',referer:origin+'/en',...(jar?{cookie:cookieString(jar)}:{}),...extra},body:body===undefined?undefined:JSON.stringify(body)});
+async function expectResponse(res:Response,status:number,jar?:Map<string,string>){const b=await res.json();assert.equal(res.status,status,JSON.stringify(b));assert.match(res.headers.get('cache-control')??'',/no-store/);for(const cookie of res.headers.getSetCookie()){const [name,...rest]=cookie.split(';')[0].split('=');const value=rest.join('=');if(jar){if(value)jar.set(name,value);else jar.delete(name)}}return b.data}
+const entry=(action:string,body:unknown)=>authEntry(request('/api/owner/'+action,'POST',body,ownerJar),{params:Promise.resolve({action})}).then(r=>expectResponse(r,200,ownerJar));
+const auth=(action:string,body:unknown)=>authAdmin(request('/api/admin/'+action,'POST',body,ownerJar),{params:Promise.resolve({action})}).then(r=>expectResponse(r,200,ownerJar));
+const ownerGET=(path:string[],jar:Map<string,string>|undefined=ownerJar,suffix='')=>analyticsGET(request('/api/admin/analytics/'+path.join('/')+suffix,'GET',undefined,jar),{params:Promise.resolve({path})});
+const ownerPOST=(body:unknown,jar=ownerJar,extra:Record<string,string>={})=>analyticsPOST(request('/api/admin/analytics/review','POST',body,jar,extra),{params:Promise.resolve({path:['review']})});
+const policyGET=()=>sectionGET(request('/api/admin/sections/policies','GET',undefined,ownerJar),{params:Promise.resolve({path:['policies']})}).then(r=>expectResponse(r,200));
+const policyPATCH=(body:unknown)=>sectionPATCH(request('/api/admin/sections/policies','PATCH',body,ownerJar),{params:Promise.resolve({path:['policies']})}).then(r=>expectResponse(r,200));
+const policyPOST=(action:string,body:unknown)=>sectionPOST(request('/api/admin/sections/policies/'+action,'POST',body,ownerJar),{params:Promise.resolve({path:['policies',action]})}).then(r=>expectResponse(r,200));
+const consent=(body:unknown,jar=guestJar,extra:Record<string,string>={})=>consentPOST(request('/api/public/consent','POST',body,jar,extra));
+const event=(body:unknown,jar=guestJar,extra:Record<string,string>={})=>eventPOST(request('/api/public/analytics/events','POST',body,jar,extra));
+const home=()=>({surface:'home',locale:'en',metric:'page_view',nonce:randomUUID()});
+const pair=(en:string,fa:string)=>({en,fa});
+after(async()=>getPool().end());
+test('P05 A actual isolated PostgreSQL, owner MFA, exact policy and short-lived cross-tab proof, public-only counters, suppression and retention',async()=>{
+ assert.equal(process.env.PORTFOLIO_RUNTIME_ENV,'test');
+ // No prior analytics and no owner before private activation.
+ const missing=await expectResponse(await consentGET(request('/api/public/consent')),200);assert.equal(missing.enabled,false);assert.equal(missing.consented,false);
+ assert.equal((await event(home())).status,403);
+ assert.equal((await ownerGET(['report'],new Map())).status,401);
+ const now=Date.now;const frozen=now();let advanced=0;Date.now=()=>frozen+advanced;
+ try{
+ const invitation=await issueActivation(email);
+ await entry('exchange',{purpose:'invitation',token:new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')});
+ const setup=await entry('activation-password',{password,confirm:password});const otp=createOTP(base32.decode(setup.manualKey));const code=async(offset=0)=>otp.hotp(Math.floor(Date.now()/30000)+offset);
+ await entry('verify-factor',{code:await code(-1)});await entry('ack',{stored:true});await entry('sign-in',{email,password,remember:true});
+ assert.equal((await ownerGET([])).status,401);await entry('mfa',{code:await code()});
+ const profile={displayName:'Synthetic analytics fixture',professionalTitle:'Synthetic development',heroIntroduction:'Fixture not public',aboutSummary:'Synthetic local data'};
+ await withTransaction(tx=>publishProfiles(tx,{en:profile,fa:{...profile,displayName:'نمونه آزمایشی'}}));
+ const proof=async(scope:string)=>{advanced+=30000;return (await auth('reauth',{scope,password,totp:await code()})).proof;};
+ async function publishPolicy(suffix:string){
+  const data=blankPolicies();for(const key of ['privacy','consent'] as const)data[key]={en:{title:key+' local notice '+suffix,summary:'',body:'Synthetic reviewed local privacy, optional view counters, opt-in and withdrawal.'},fa:{title:'سیاست آزمایشی '+suffix,summary:'',body:'متن آزمایشی محلی با رضایت و لغو اختیاری.'}};data.reviewedAccuracy=true;
+  let d=await policyGET();d=await policyPATCH({version:d.version,content:data});
+  const review=await policyPOST('review',{version:d.version,revisionId:d.draft.id});assert.deepEqual(review.issues,{});
+  const p=await proof(sectionActionScope('policies','publish',d.draft.id,d.version));
+  return policyPOST('publish',{version:d.version,revisionId:d.draft.id,receipt:review.receipt,proof:p,reviewed:true});
+ }
+ async function cfg(){return expectResponse(await ownerGET([]),200);}
+ let c=await cfg();assert.equal(c.enabled,false);assert.equal(c.policyReady,false);
+ const noPolicy={action:'enable',version:c.version,policyRevision:null,reviewed:true};
+ assert.equal((await ownerPOST({...noPolicy,proof:'a'.repeat(43)})).status,409);
+ const policy=await publishPolicy('one');c=await cfg();assert.equal(c.policyReady,true);assert.equal(c.enabled,false);assert.equal(c.policyRevision,policy.state.published.id);
+ const input={action:'enable' as const,version:c.version,policyRevision:c.policyRevision,reviewed:true};
+ assert.equal((await ownerPOST({...input,proof:'a'.repeat(43)})).status,403);
+ assert.equal((await ownerPOST({...input,proof:'a'.repeat(43)},ownerJar,{origin:'https://other.invalid'})).status,403);
+ const wrong=await proof(activationScope({...input,action:'disable'}));assert.equal((await ownerPOST({...input,proof:wrong})).status,403);
+ const good=await proof(activationScope(input));const active=await expectResponse(await ownerPOST({...input,proof:good}),200);assert.equal(active.enabled,true);
+ assert.equal((await ownerPOST({...input,proof:good})).status,409);
+ assert.deepEqual(await websiteRobots(),{rules:{userAgent:'*',disallow:'/'}});
+ let r=await expectResponse(await ownerGET(['report']),200);assert.equal(r.state,'empty');assert.equal(r.total,0);
+ let s=await expectResponse(await consentGET(request('/api/public/consent')),200);assert.equal(s.enabled,true);assert.equal(s.consented,false);
+ const binding=s.binding;assert.equal((await event(home())).status,403);
+ assert.equal((await consent({choice:'allow',binding},guestJar,{origin:'https://outside.invalid'})).status,403);
+ await expectResponse(await consent({choice:'decline'}),200,guestJar);assert.equal((await event(home())).status,403);
+ const allow=await consent({choice:'allow',binding});assert.match(allow.headers.get('set-cookie')??'',/HttpOnly/i);assert.match(allow.headers.get('set-cookie')??'',/SameSite=Strict/i);
+ s=await expectResponse(allow,200,guestJar);assert.equal(s.consented,true);assert.ok(+new Date(s.expiresAt)-now()<=30*60*1000+1000);
+ const oldRaw=guestJar.get('portfolio-consent')!;assert.equal(oldRaw.length,43);assert.equal(JSON.stringify(s).includes(oldRaw),false);
+ const grants=(await getPool().query('SELECT * FROM portfolio.analytics_consent_grants')).rows;assert.equal(grants.length,1);assert.equal(grants[0].digest,digest('analytics-consent',oldRaw));assert.equal(+grants[0].expires_at-+grants[0].created_at,30*60*1000);
+ const original=home();await expectResponse(await event(original),200);assert.equal((await expectResponse(await event(original),200)).duplicate,true);
+ for(const headers of ([{referer:origin+'/admin'},{referer:origin+'/en?email=private'},{referer:origin+'/fa/book/verify'},{referer:origin+'/fa'},{'user-agent':'ExampleCrawler bot'},{purpose:'prefetch'},{referer:'https://foreign.invalid/en'},{referer:''}] as Record<string,string>[]))assert.equal((await event(home(),guestJar,headers)).status,403);
+ assert.equal((await event({...home(),email:'must-not-store@fixture.invalid'})).status,422);
+ const low=await expectResponse(await ownerGET(['report']),200);assert.equal(low.state,'suppressed');assert.equal(low.total,null);assert.deepEqual(low.rows.map((x:any)=>x.count),[null]);
+ for(let i=0;i<4;i++)await expectResponse(await event(home()),200);
+ r=await expectResponse(await ownerGET(['report']),200);assert.equal(r.state,'ready');assert.equal(r.total,5);assert.equal(r.rows[0].count,5);
+ const dane={...home(),locale:'fa'};await expectResponse(await event(dane,guestJar,{referer:origin+'/fa'}),200);
+ const filtered=await expectResponse(await ownerGET(['report'],ownerJar,'?locale=en&surface=home'),200);assert.equal(filtered.total,5);
+ const mixed=await expectResponse(await ownerGET(['report']),200);assert.equal(mixed.total,null);
+ assert.equal((await ownerGET(['report'],ownerJar,'?from=2000-01-01&to=2026-01-01')).status,422);
+ let p=await createProject({content:{...blankProject(),slug:'analytics-fixture',status:'in-development',platforms:['Web'],title:pair('Synthetic project','پروژه آزمایشی'),summary:pair('Synthetic summary','شرح آزمایشی'),overview:pair('Synthetic overview','معرفی آزمایشی'),problem:pair('Synthetic issue','مسئله آزمایشی'),role:pair('Synthetic role','نقش آزمایشی'),features:pair('Known features','امکانات'),architecture:pair('Actual structure','ساختار'),links:[]}});
+ const projectEvent=()=>({surface:'project',metric:'page_view',locale:'en',slug:'analytics-fixture',nonce:randomUUID()});
+ assert.equal((await event(projectEvent(),guestJar,{referer:origin+'/en/projects/analytics-fixture'})).status,403);
+ const projectReview=await reviewProject(p.id,{version:p.version,revisionId:p.draft!.id},'analytics-fixture-session');
+ assert.deepEqual(projectReview.issues,{});p=(await publishProject(p.id,{version:p.version,revisionId:p.draft!.id,receipt:projectReview.receipt,proof:'a'.repeat(43),reviewed:true},'analytics-fixture-session',async(_tx,scope)=>assert.equal(scope,projectActionScope(p.id,'publish',p.draft!.id,p.version)))).state;
+ await expectResponse(await event(projectEvent(),guestJar,{referer:origin+'/en/projects/analytics-fixture'}),200);
+ const filteredProject=await expectResponse(await ownerGET(['report'],ownerJar,'?surface=project'),200);assert.equal(filteredProject.rows[0].project,null);assert.equal(filteredProject.rows[0].count,null);
+ await archiveProject(p.id,{version:p.version,revisionId:p.published!.id,proof:'a'.repeat(43),confirmed:true},async()=>{});
+ assert.equal((await event(projectEvent(),guestJar,{referer:origin+'/en/projects/analytics-fixture'})).status,403);
+ // Rotation only from a current, near-expiry grant; old proof is invalid in all tabs.
+ await getPool().query("UPDATE portfolio.analytics_consent_grants SET created_at=now()-interval '29 minutes',expires_at=now()+interval '1 minute' WHERE digest=$1",[digest('analytics-consent',oldRaw)]);
+ const tab2=new Map(guestJar);
+ s=await expectResponse(await consent({choice:'renew',binding}),200,guestJar);assert.ok(s.consented);assert.notEqual(guestJar.get('portfolio-consent'),oldRaw);
+ assert.equal((await event(home(),tab2)).status,403);
+ const currentProof=new Map(guestJar);
+ await expectResponse(await consent({choice:'withdraw'}),200,guestJar);assert.equal(guestJar.size,0);
+ assert.equal((await event(home(),currentProof)).status,403);
+ assert.equal((await consent({choice:'renew',binding},currentProof)).status,403);
+ // Rate limits and cleanup are based on anonymous short-lived admission windows.
+ await expectResponse(await consent({choice:'allow',binding}),200,guestJar);
+ await getPool().query("INSERT INTO portfolio.analytics_rate_windows(kind,window_at,admitted) VALUES('events',date_trunc('minute',now()),240) ON CONFLICT(kind,window_at) DO UPDATE SET admitted=240");
+ assert.equal((await event(home())).status,429);
+ await getPool().query("DELETE FROM portfolio.analytics_rate_windows");
+ const raw=guestJar.get('portfolio-consent')!;
+ await getPool().query("UPDATE portfolio.analytics_consent_grants SET created_at=now()-interval '31 minutes',expires_at=now()-interval '1 minute' WHERE digest=$1",[digest('analytics-consent',raw)]);
+ assert.equal((await event(home())).status,403);assert.equal((await consent({choice:'renew',binding})).status,403);
+ await getPool().query("INSERT INTO portfolio.analytics_aggregate_metrics(day,locale,surface,project_key,metric_type,tally) VALUES((now() AT TIME ZONE 'UTC')::date-interval '13 months','en','home','home','page_view',5)");
+ await getPool().query("UPDATE portfolio.analytics_event_receipts SET expires_at=now()-interval '1 second'");
+ await withTransaction(pruneAnalytics);
+ assert.equal(Number((await getPool().query("SELECT count(*) n FROM portfolio.analytics_event_receipts")).rows[0].n),0);
+ assert.equal(Number((await getPool().query("SELECT count(*) n FROM portfolio.analytics_consent_grants WHERE expires_at<=now()")).rows[0].n),0);
+ assert.equal(Number((await getPool().query("SELECT count(*) n FROM portfolio.analytics_aggregate_metrics WHERE day<(now() AT TIME ZONE 'UTC')::date-interval '12 months'")).rows[0].n),0);
+ await expectResponse(await consent({choice:'allow',binding}),200,guestJar);const previous=new Map(guestJar);
+ // New reviewed bilingual revision disables config and revokes even previously valid proof.
+ const newPolicy=await publishPolicy('two');c=await cfg();assert.equal(c.enabled,false);assert.equal(c.policyRevision,newPolicy.state.published.id);
+ assert.equal((await event(home(),previous)).status,403);assert.equal((await consent({choice:'allow',binding})).status,409);
+ const disabled=await expectResponse(await ownerGET(['report']),200);assert.equal(disabled.state,'disabled');assert.equal(disabled.total,null);
+ const enable2={action:'enable' as const,version:c.version,policyRevision:c.policyRevision,reviewed:true};
+ c=await expectResponse(await ownerPOST({...enable2,proof:await proof(activationScope(enable2))}),200);
+ const newState=await expectResponse(await consentGET(request('/api/public/consent')),200);
+ await expectResponse(await consent({choice:'allow',binding:newState.binding}),200,guestJar);
+ const finalRaw=new Map(guestJar);
+ const disable={action:'disable' as const,version:c.version,policyRevision:c.policyRevision,reviewed:true};
+ // More than five sensitive reauths are not permitted inside the live 15m window.
+ // Simulate the already elapsed security window in the disposable fixture only.
+ await getPool().query("UPDATE portfolio.rate_buckets SET window_start=window_start-interval '16 minutes',expires_at=now()-interval '1 second' WHERE scope='reauth'");
+ await expectResponse(await ownerPOST({...disable,proof:await proof(activationScope(disable))}),200);
+ assert.equal((await event(home(),finalRaw)).status,403);
+ assert.equal(await getPool().query("SELECT 1 FROM portfolio.analytics_consent_grants WHERE revoked_at IS NULL AND expires_at>now()").then(q=>q.rowCount),0);
+ const count=(await getPool().query("SELECT sum(tally)::int n FROM portfolio.analytics_aggregate_metrics")).rows[0].n;assert.equal(count,7);
+ assert.equal(await getPool().query("SELECT 1 FROM portfolio.audit_events WHERE action IN ('analytics.enabled','analytics.disabled')").then(q=>q.rowCount),3);
+ await assert.rejects(getPool().query('TRUNCATE portfolio.analytics_aggregate_metrics'),{code:'42501'});
+ await auth('logout',{});assert.equal((await ownerGET(['report'])).status,401);
+ }finally{Date.now=now;}
+});

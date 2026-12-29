@@ -2,7 +2,7 @@
 import {useState,useEffect} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
-import {Button,DataSkeleton,Dialog,ErrorState,Field,PageHeading,Panel,Status,Toast,useOwnerResource,announceOwnerSignout} from '@/components/core';
+import {Icon,type IconName,Button,DataSkeleton,Dialog,ErrorState,Field,PageHeading,Panel,Status,Toast,useOwnerResource,announceOwnerSignout} from '@/components/core';
 import {authPost,errorText} from './client-api';
 import {ReauthDialog} from './reauth';
 import {CodesDisplay,FactorDisplay} from './entry';
@@ -10,9 +10,10 @@ type Identity={email:string;name:string;avatarPath:string|null;version:number};
 type Security={version:number;verified_at:string;remaining:number;emergency_acknowledged:string|null;pendingEmail?:string|null;pendingExpires?:string|null};
 type Device={id:string;device_label:string;issued_at:string;last_activity:string;expires_at:string;remembered:boolean};
 type Sessions={sessionId:string;sessions:Device[]};
+const settingsIcons:Record<string,IconName>={profile:'profile',security:'privacy',sessions:'sessions',recovery:'recovery'};
 const settings=[['profile','Profile','Private owner name and profile image'],['security','Security','Password, verified email and authenticator'],['sessions','Active Sessions','Review and revoke signed-in devices'],['recovery','Recovery','Recovery codes and private recovery guidance']];
-export function SettingsNav({current,dirty=false}:{current?:string;dirty?:boolean}){return <nav className="row" aria-label="Settings">{settings.map(([path,label])=><Link key={path} className={'button '+(current===path?'primary':'ghost')} href={'/admin/settings/'+path} aria-current={current===path?'page':undefined} onClick={e=>{if(dirty&&path!==current&&!confirm('Discard your unsaved profile changes?'))e.preventDefault();}}>{label}</Link>)}</nav>}
-export function SettingsIndex(){return <><PageHeading title="Settings" description="Manage your private owner account."/><div className="stack">{settings.map(([id,label,desc])=><Panel key={id} className="row between"><div><h2>{label}</h2><p className="muted">{desc}</p></div><Link className="button secondary" href={'/admin/settings/'+id}>Open {label}</Link></Panel>)}</div></>}
+export function SettingsNav({current,dirty=false}:{current?:string;dirty?:boolean}){return <nav className="row" aria-label="Settings">{settings.map(([path,label])=><Link key={path} className={'button '+(current===path?'primary':'ghost')} href={'/admin/settings/'+path} aria-current={current===path?'page':undefined} onClick={e=>{if(dirty&&path!==current&&!confirm('Discard your unsaved profile changes?'))e.preventDefault();}}><Icon name={settingsIcons[path]!}/>{label}</Link>)}</nav>}
+export function SettingsIndex(){return <><PageHeading title="Settings" description="Manage your private owner account."/><div className="stack">{settings.map(([id,label,desc])=><Panel key={id} className="row between"><div><h2>{label}</h2><p className="muted">{desc}</p></div><Link className="button secondary" href={'/admin/settings/'+id}><Icon name={settingsIcons[id]!}/>Open {label}</Link></Panel>)}</div></>}
 function useFeedback(){const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);async function run(fn:()=>Promise<void>){setBusy(true);setError('');try{await fn();}catch(x){setError(errorText(x));}finally{setBusy(false);}}return {error,message,busy,run,setMessage,setError}}
 export function ProfileSettings(){const {data,loading,error,refresh}=useOwnerResource<Identity>('/api/admin/profile');const f=useFeedback();const [name,setName]=useState(''),[file,setFile]=useState<File|null>(null),[preview,setPreview]=useState<string|null>(null),[dirty,setDirty]=useState(false),[remove,setRemove]=useState(false);const router=useRouter();
  useEffect(()=>{if(data&&!dirty)setName(data.name);},[data,dirty]);useEffect(()=>{if(!file){setPreview(null);return;}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url);},[file]);useEffect(()=>{if(!dirty)return;const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);

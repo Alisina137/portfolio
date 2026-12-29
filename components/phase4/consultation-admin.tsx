@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {usePathname} from 'next/navigation';
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {Button,Panel,DataSkeleton,Field,TextAreaField,SelectField,Status,EmptyState,Dialog,Badge,PageHeading,ErrorState,useOwnerResource,useOwnerScope,invalidateOwnerResource} from '@/components/core';
+import {Icon,type IconName,Button,Panel,DataSkeleton,Field,TextAreaField,SelectField,Status,EmptyState,Dialog,Badge,PageHeading,ErrorState,useOwnerResource,useOwnerScope,invalidateOwnerResource} from '@/components/core';
 import {api,EditorialError} from '@/components/editorial/api';
 import {ReauthDialog} from '@/components/auth/reauth';
 import {BookingStatus,TimeLabels,SlotChooser} from './booking-client';
@@ -10,7 +10,7 @@ import {policySchema,meetingSchema,kabulDate,type BookingPolicy,type Window,type
 const root='/api/admin/consultations';
 const labels:Record<string,string>={pending:'Pending',confirmed:'Confirmed',changes:'Change pending',past:'Past',all:'All verified'};
 function friendly(e:unknown){if(e instanceof EditorialError){if(e.code==='consultations.changed'||e.code==='consultations.slotUnavailable')return 'The request or schedule changed. Reload the current version before continuing.';if(e.code==='consultations.invalid')return 'Check the required fields and schedule windows.';if(e.code==='consultations.searchTooBroad')return 'Search is too broad. Select a narrower status first.';if(e.code==='security.freshProofRequired')return 'Your confirmation expired. Review and authenticate again.'}return 'Could not complete the request. Please retry.'}
-export function ConsultationTabs(){const path=usePathname();return <nav className="row" aria-label="Consultation sections">{[{path:'/admin/consultations/requests',label:'Requests'},{path:'/admin/consultations/availability',label:'Availability'}].map(t=><Link key={t.path} href={t.path} aria-current={path===t.path?'page':undefined} className={'button '+((path===t.path||(t.label==='Requests'&&!path.endsWith('/availability')))?'primary':'secondary')}>{t.label}</Link>)}</nav>}
+export function ConsultationTabs(){const path=usePathname();return <nav className="row" aria-label="Consultation sections">{[{path:'/admin/consultations/requests',label:'Requests',icon:'messages' as IconName},{path:'/admin/consultations/availability',label:'Availability',icon:'calendar' as IconName}].map(t=><Link key={t.path} href={t.path} aria-current={path===t.path?'page':undefined} className={'button '+((path===t.path||(t.label==='Requests'&&!path.endsWith('/availability')))?'primary':'secondary')}><Icon name={t.icon}/>{t.label}</Link>)}</nav>}
 type Row=BookingDTO&{name:string;company:string};
 type ListResult={items:Row[];page:number;hasMore:boolean};
 const safeState=new Map<string,{status:string;page:number;scroll:number;query:string;search:string}>(); // private search text in owner-scoped memory only, never URL/storage.

@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
-import {Field,Panel,TextAreaField,SelectField,Button,Status,useOptionalPublicSnapshot} from '@/components/core';
+import {Icon,Field,Panel,TextAreaField,SelectField,Button,Status,useOptionalPublicSnapshot} from '@/components/core';
 import {servicesPublicSchema} from '@/lib/shared/phase2/a';
 import {contactSubmissionSchema} from '@/lib/shared/phase4/contacts';
 import type {Locale} from '@/lib/shared/i18n';
@@ -37,10 +37,10 @@ export function ContactForm({locale,related}:{locale:Locale;related?:Related}){
  <SelectField name="related" label={t.related} value={form.related} onChange={e=>{set('related',e.target.value);setNotice('')}} error={fields.related}><option value="">{t.none}</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</SelectField>
  <div className="contact-honeypot" aria-hidden="true"><label>Website<input name="website" value={form.website} onChange={e=>set('website',e.target.value)} tabIndex={-1} autoComplete="off"/></label></div>
  <div className="contact-privacy-note"><span className="contact-lock"><LockIcon/></span><p className="small muted">{t.privacy} <Link href={'/'+locale+'/privacy'}>{t.policy}</Link></p></div>{notice&&<Status tone="warning">{notice}</Status>}{error&&<Status tone="error">{error}</Status>}
- <div className="row"><Button type="submit" variant="primary" disabled={busy||unavailable}>{busy?t.busy:t.send}</Button></div></form></>}</Panel>
+ <div className="row"><Button icon="contact" type="submit" variant="primary" disabled={busy||unavailable}>{busy?t.busy:t.send}</Button></div></form></>}</Panel>
 }
-function MailIcon(){return <svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg>}
-function LockIcon(){return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>}
+function MailIcon(){return <Icon name="contact" size={25} className="contact-form-icon"/>}
+function LockIcon(){return <Icon name="lock" size={19} className="contact-lock-icon"/>}
 function maskEmail(email:string){const at=email.indexOf('@');return at<0?'':email.slice(0,1)+'***'+email.slice(at)}
 export function VerifyContact({locale}:{locale:Locale}){const t=words[locale],token=useRef(''),[state,setState]=useState<'loading'|'ready'|'accepted'|'invalid'|'error'>('loading'),[busy,setBusy]=useState(false),heading=useRef<HTMLHeadingElement>(null);useEffect(()=>{if(token.current)return;const value=new URLSearchParams(location.hash.slice(1)).get('token');if(location.hash)history.replaceState(history.state,'',location.pathname);if(value&&/^[A-Za-z0-9_-]{43}$/.test(value)){token.current=value;setState('ready')}else setState('invalid');},[]);
  async function confirm(){if(!token.current||busy)return;setBusy(true);try{const res=await fetch('/api/public/contact/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token.current}),cache:'no-store'});const body=await res.json() as ApiResult<{confirmed:boolean}>;if(res.ok&&isSuccess(body)&&body.data.confirmed){token.current='';setState('accepted')}else if(res.status===410||res.status===422||res.status===404){token.current='';setState('invalid')}else setState('error');requestAnimationFrame(()=>heading.current?.focus())}catch{setState('error')}finally{setBusy(false)}}

@@ -7,6 +7,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {createOTP} from '@better-auth/utils/otp';
 import {base32} from '@better-auth/utils/base32';
 import {startDevelopmentDatabase} from './dev-db.mjs';
+import {verifyNativeSelectFocus} from './ui-focus-checks.mjs';
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const listener=net.createServer();await new Promise((r,j)=>{listener.once('error',j);listener.listen(0,'127.0.0.1',r);});const port=listener.address().port;await new Promise(r=>listener.close(r));
 const db=await startDevelopmentDatabase({kind:'test',webPort:port});Object.assign(process.env,db.env);
@@ -51,7 +52,10 @@ try{
  assert.equal(await page.locator('.dashboard-metric').count(),4);
  const desktopShell=await page.evaluate(()=>({sidebar: getComputedStyle(document.querySelector('.admin-workspace > .admin-sidebar')).position,content:getComputedStyle(document.querySelector('.admin-content-wrap')).overflowY,bodyWidth:document.documentElement.scrollWidth,viewport:innerWidth,metricCols:getComputedStyle(document.querySelector('.dashboard-metrics')).gridTemplateColumns.split(' ').length}));
  assert.equal(desktopShell.sidebar,'fixed');assert.equal(desktopShell.content,'auto');assert.ok(desktopShell.bodyWidth<=desktopShell.viewport+1);assert.equal(desktopShell.metricCols,4);
+ const navIcons=await page.locator('.admin-workspace > .admin-sidebar nav a > [data-icon]').evaluateAll(els=>els.map(e=>e.getAttribute('data-icon')));
+ assert.deepEqual(navIcons,['dashboard','content','projects','consultations','messages','website','operations','settings']);
  await page.screenshot({path:'card-layout-evidence/owner-dashboard-1440.png',fullPage:true});
+ await page.goto(origin+'/admin/content/skills');await page.getByRole('heading',{name:'Skills and categories'}).waitFor();await verifyNativeSelectFocus(page,page.getByRole('combobox',{name:'Sort'}));await page.goto(origin+'/admin');await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
  await page.getByRole('combobox',{name:'Theme',exact:true}).selectOption('dark');assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');await page.screenshot({path:'card-layout-evidence/owner-dashboard-dark.png',fullPage:true});
  await page.getByRole('combobox',{name:'Theme',exact:true}).selectOption('system');
  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'card-layout-evidence/owner-dashboard-390.png',fullPage:true});

@@ -51,7 +51,7 @@ test('Phase4 C real local sink verification, no replay, individual retention ext
  const req=(await pool.query("SELECT id,token_digest FROM portfolio.privacy_requests ORDER BY created_at DESC LIMIT 1")).rows[0];assert.ok(req.token_digest);assert.equal((await listPrivacyRequests()).items.some(v=>v.id===req.id),false);
  const out=await drainPrivacy(req.id);
  assert.equal(out.state,'accepted');assert.equal(out.disposition,'local');const file=path.join(process.env.PORTFOLIO_MAIL_SINK_DIRECTORY!,out.id+'.json');const receipt=JSON.parse(await readFile(file,'utf8'));assert.equal(receipt.mode,'local');const token=receipt.text.match(/#token=([A-Za-z0-9_-]{43})/)[1];assert.notEqual(req.token_digest,token);
- await verifyPrivacy(token);await assert.rejects(verifyPrivacy(token));const list=await listPrivacyRequests();const request=list.items.find(r=>r.id===req.id)!;assert.equal(request.email,fake);assert.ok((await retentionDetail(req.id)).request);
+ await verifyPrivacy(token);await assert.rejects(verifyPrivacy(token));const list=await listPrivacyRequests();const request=list.items.find(r=>r.id===req.id)!;assert.equal('email' in request,false);assert.equal('details' in request,false);assert.equal((await retentionDetail(req.id)).request?.email,fake);
  await withTransaction(tx=>closePrivacyRequest(tx,req.id,request.version));const record=(await retentionDetail(req.id)).record!;assert.equal(record.eligible,false);
  await assert.rejects(withTransaction(tx=>mutateRetention(tx,{id:req.id,kind:'privacy_request',version:record.version,action:'purge'},retentionHooks)));
  // Isolated fixture only: age closure by 13 months.

@@ -86,8 +86,8 @@ fieldset{border:0;padding:0;margin:0;min-width:0}
 .input,.textarea,.select{inline-size:100%;max-inline-size:560px;min-inline-size:0;min-height:40px;border:1px solid var(--ctl);border-radius:var(--radius);background:var(--paper);padding:8px 11px;color:var(--ink)}
 .textarea{min-height:116px;resize:vertical;max-inline-size:680px}
 .input,.textarea,.select,.theme-select{transition:background-color var(--motion-control) var(--motion-ease),border-color var(--motion-control) var(--motion-ease),box-shadow var(--motion-control) var(--motion-ease),color var(--motion-control) var(--motion-ease)}
-.input:not(:disabled):not([aria-invalid=true]):hover,.textarea:not(:disabled):not([aria-invalid=true]):hover,.select:not(:disabled):not([aria-invalid=true]):hover,.theme-select:not(:disabled):hover{border-color:var(--brand)}
-.input:not(:disabled):focus-visible,.textarea:not(:disabled):focus-visible,.select:not(:disabled):focus-visible,.theme-select:focus-visible{box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 12%,transparent)}
+.input:not(:disabled):not([aria-invalid=true]):hover,.textarea:not(:disabled):not([aria-invalid=true]):hover,.select:not(:disabled):not([aria-invalid=true]):not(:focus):hover,.theme-select:not(:disabled):not(:focus):hover{border-color:var(--brand)}
+.input:not(:disabled):focus-visible,.textarea:not(:disabled):focus-visible{box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 12%,transparent)}
 .input[aria-invalid=true],.textarea[aria-invalid=true],.select[aria-invalid=true]{border-color:var(--bad)}
 .input::placeholder,.textarea::placeholder{color:var(--mut)}
 input[type=checkbox],input[type=radio]{accent-color:var(--brand);inline-size:19px;block-size:19px}
@@ -136,7 +136,29 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand);inline-size:19p
 .admin-entry-card .status{padding:9px 11px}
 .auth-password-field{display:grid;position:relative;min-width:0}.auth-password-field .input{padding-inline-end:45px}.button.auth-password-toggle{position:absolute;inset-inline-end:3px;inset-block-end:3px;inline-size:34px;min-inline-size:34px;min-height:34px;padding:4px;color:var(--mut)}.password-eye-icon{inline-size:19px;block-size:19px}
 .auth-entry-links{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.87rem;align-items:center}
-.theme-control{display:inline-flex;align-items:center;min-width:0}.theme-select{width:auto;max-width:118px;min-height:36px;border:1px solid var(--ctl);border-radius:9px;background:var(--paper);padding:5px 9px;color:var(--ink);font-size:.9rem;font-weight:600;cursor:pointer}
+.theme-control{display:inline-flex;align-items:center;min-width:0;position:relative;color:var(--mut)}
+.theme-select{width:auto;max-width:148px;min-height:36px;border:1px solid var(--ctl);border-radius:9px;background:var(--paper);padding:5px 9px;padding-inline-start:29px;padding-inline-end:25px;color:var(--ink);font-size:.9rem;font-weight:600;cursor:pointer;appearance:none}
+.theme-current-icon,.theme-chevron{position:absolute;pointer-events:none;z-index:1;inline-size:15px;block-size:15px;transition:color var(--motion-control) var(--motion-ease),transform var(--motion-control) var(--motion-ease)}
+.theme-current-icon{inset-inline-start:8px}.theme-chevron{inset-inline-end:7px}
+.theme-control:focus-within{color:var(--brand)}.theme-control:focus-within .theme-chevron{transform:translateY(1px)}
+/* Native select retains full keyboard/OS-picker behavior. Focus uses a soft
+   animated surface and an inset underline, not a thick ring or layout jump. */
+select.select:not(:disabled):focus,select.theme-select:not(:disabled):focus{outline-style:none;outline-width:0;outline-offset:0;border-color:transparent;background-color:color-mix(in srgb,var(--tint) 72%,var(--paper));box-shadow:inset 0 -2px 0 var(--brand)}
+select.select[aria-invalid=true]:not(:disabled):focus{background-color:var(--badbg);box-shadow:inset 0 -2px 0 var(--bad)}
+@media(forced-colors:active){select.select:not(:disabled):focus-visible,select.theme-select:not(:disabled):focus-visible{outline:2px solid Highlight;outline-offset:2px;box-shadow:none}}
+.ui-icon{display:inline-block;inline-size:1.1em;block-size:1.1em;flex-shrink:0;vertical-align:-.15em}
+.ui-icon[width="24"]{inline-size:24px;block-size:24px}
+.directional-icon:dir(rtl){transform:scaleX(-1)}
+.inline-icon-link{display:inline-flex;align-items:center;gap:.42em}
+.status-with-icon{display:flex;align-items:flex-start;gap:9px}
+.status-with-icon>.ui-icon{inline-size:17px;block-size:17px;margin-block-start:2px}
+.status-content{min-inline-size:0;flex:1}
+.state-glyph{inline-size:40px;block-size:40px;padding:9px;border-radius:12px;color:var(--brand);background:var(--tint)}
+.state-glyph .ui-icon{display:block;inline-size:100%;block-size:100%}
+.state-glyph.error{color:var(--bad);background:var(--badbg)}
+.toast-message{display:inline-flex;align-items:center;gap:9px}
+@media(max-width:600px){.theme-current-icon{display:none}.theme-select{padding-inline-start:9px;padding-inline-end:24px}}
+@media(prefers-reduced-motion:reduce){.theme-current-icon,.theme-chevron{transition-duration:0.001ms!important}.theme-control:focus-within .theme-chevron{transform:none}}
 .nav-menu-icon{width:20px;height:20px;flex-shrink:0}.button.mobile-menu-button,.button.admin-toggle{inline-size:36px;min-inline-size:36px;min-height:36px;padding:5px}
 @media(min-width:701px){.mobile-public-nav{position:absolute;display:grid;gap:3px;inset-block-start:calc(100% + 6px);inset-inline-end:max(20px,calc((100% - 1180px)/2));inline-size:min(220px,calc(100% - 40px));margin:0;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow)}.mobile-public-nav a{display:block;padding:9px 12px;border-radius:7px;text-decoration:none}.mobile-public-nav a:hover{background:var(--tint)}}
 .tabs{display:flex;align-items:center;gap:7px;overflow-x:auto;white-space:nowrap;padding:0 0 7px;border-block-end:1px solid var(--line)}
@@ -187,3 +209,5 @@ dialog.core-dialog::backdrop{background:rgba(10,25,45,.55)}
 @media (min-width:701px) and (max-width:1000px){.site-nav{display:none}.mobile-menu-button{display:inline-flex}}
 
 @media(prefers-reduced-motion:reduce){.button:hover:not(:disabled),.button:active:not(:disabled),.button:focus-visible{transform:none!important;transition-duration:0.001ms!important}}
+.theme-control>.theme-current-icon,.theme-control>.theme-chevron{inline-size:15px;block-size:15px}
+.nav-menu-icon.ui-icon{inline-size:24px;block-size:24px}
