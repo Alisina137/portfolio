@@ -8,7 +8,9 @@ import {windowsPostgresLifecycle} from './windows-dev-postgres.mjs';
 
 assert.equal(process.platform,'win32');
 checkDevelopmentRuntime();
+console.log('Windows compiler preflight passed; initializing isolated PostgreSQL.');
 const db=await startDevelopmentDatabase({kind:'test'});
+console.log('Windows initial PostgreSQL startup and migration passed.');
 const restart=windowsPostgresLifecycle({dataDir:db.dataDir,selectedPort:db.port});
 async function read(){const c=new pg.Client({connectionString:db.runtimeURL});try{await c.connect();return (await c.query("SELECT current_database() AS database_name, environment_kind FROM portfolio.portfolio_environment WHERE singleton=true")).rows[0]}finally{await c.end()}}
 try{
@@ -16,6 +18,7 @@ try{
  assert.equal(await restart.status(),true);
  await assert.rejects(restart.start(),/already running/);
  await db.stop();
+ console.log('Windows initial PostgreSQL stopped.');
  assert.equal(await restart.status(),false);
  await restart.start();
  assert.deepEqual(await read(),{database_name:'portfolio_test',environment_kind:'test'});

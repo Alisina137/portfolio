@@ -1,9 +1,7 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
-const exec=promisify(execFile);
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ctl=path.join(root,'node_modules','@embedded-postgres','windows-x64','native','bin','pg_ctl.exe');
 
@@ -15,7 +13,13 @@ export function windowsPostgresLifecycle({dataDir,selectedPort}){
  const directory=path.resolve(dataDir),log=path.join(path.dirname(directory),'postgres-startup.log');
  if(!Number.isInteger(selectedPort)||selectedPort<1024||selectedPort>65535)throw new Error('Invalid isolated PostgreSQL port.');
  let owned=false;
- const command=(...args)=>exec(ctl,['-D',directory,...args],{windowsHide:true,maxBuffer:1024*1024});
+ // A descendant may inherit pipe handles on Windows; wait for pg_ctl itself,
+// not for every descendant to release a captured stdout/stderr pipe.
+ const command=(...args)=>new Promise((resolve,reject)=>{
+  const child=spawn(ctl,['-D',directory,...args],{windowsHide:true,stdio:'ignore'});
+  child.once('error',reject);
+  child.once('exit',(code,signal)=>code===0?resolve():reject(Object.assign(new Error('pg_ctl exited: '+(signal??code)),{code})));
+ });
  async function status(){
   try{await command('status');return true}
   catch(e){if(e.code===3)return false;throw new Error('Cannot inspect the local PostgreSQL cluster. Check the installed dependencies and directory permissions.',{cause:e})}
