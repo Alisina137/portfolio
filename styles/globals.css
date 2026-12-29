@@ -143,7 +143,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand);inline-size:19p
 .theme-control:focus-within{color:var(--brand)}.theme-control:focus-within .theme-chevron{transform:translateY(1px)}
 /* Native select retains full keyboard/OS-picker behavior. Focus uses a soft
    animated surface and an inset underline, not a thick ring or layout jump. */
-select.select:not(:disabled):focus,select.theme-select:not(:disabled):focus{outline:none;border-color:transparent;background-color:color-mix(in srgb,var(--tint) 72%,var(--paper));box-shadow:inset 0 -2px 0 var(--brand)}
+select.select:not(:disabled):focus,select.theme-select:not(:disabled):focus{outline-style:none;outline-width:0;outline-offset:0;border-color:transparent;background-color:color-mix(in srgb,var(--tint) 72%,var(--paper));box-shadow:inset 0 -2px 0 var(--brand)}
 select.select[aria-invalid=true]:not(:disabled):focus{background-color:var(--badbg);box-shadow:inset 0 -2px 0 var(--bad)}
 @media(forced-colors:active){select.select:not(:disabled):focus-visible,select.theme-select:not(:disabled):focus-visible{outline:2px solid Highlight;outline-offset:2px;box-shadow:none}}
 .ui-icon{display:inline-block;inline-size:1.1em;block-size:1.1em;flex-shrink:0;vertical-align:-.15em}

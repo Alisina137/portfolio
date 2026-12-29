@@ -33,12 +33,20 @@ try{
  // browser user-agent simulates a genuine guest; bot denial tested separately.
  const owner=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
  const guest=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',userAgent:'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36'});
+ await guest.addInitScript(()=>{window.__readyConsentControls=new WeakSet();window.addEventListener('portfolio:control-hydrated',e=>window.__readyConsentControls.add(e.detail));});
  const page=await owner.newPage(),visitor=await guest.newPage(),errors=[];
+ async function openPreferences(target,label){
+  await target.waitForFunction(text=>Array.from(document.querySelectorAll('button')).some(el=>el.textContent.trim()===text&&window.__readyConsentControls?.has(el)),label);
+  const button=target.getByRole('button',{name:label,exact:true}).first();
+  const response=target.waitForResponse(r=>new URL(r.url()).pathname==='/api/public/consent'&&r.request().method()==='GET',{timeout:30000});
+  await button.click();const result=await response;assert.equal(result.status(),200,await result.text());
+  const dialog=target.getByRole('dialog',{name:label});await dialog.waitFor({state:'visible'});return dialog;
+ }
  for(const p of [page,visitor]){p.setDefaultTimeout(60000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error'&&/hydration|uncaught|error boundary/i.test(m.text()))errors.push(m.text())});}
  let events=0;guest.on('request',r=>{if(new URL(r.url()).pathname==='/api/public/analytics/events')events++});
  async function total(){return Number((await pool.query('SELECT COALESCE(sum(tally),0)::int n FROM portfolio.analytics_aggregate_metrics')).rows[0].n)}
  async function waitTotal(expected){for(let i=0;i<100;i++){if(await total()===expected)return;await new Promise(r=>setTimeout(r,100))}assert.equal(await total(),expected);}
- await visitor.goto(origin+'/en');await visitor.getByRole('button',{name:'Privacy preferences',exact:true}).first().click();let prefs=visitor.getByRole('dialog',{name:'Privacy preferences'});
+ await visitor.goto(origin+'/en',{waitUntil:'networkidle'});const initial=await visitor.request.get(origin+'/api/public/consent');assert.equal(initial.status(),200);assert.equal((await initial.json()).data.enabled,false);let prefs=await openPreferences(visitor,'Privacy preferences');
  await prefs.getByText('Not enabled by the owner. Optional analytics is off.',{exact:true}).waitFor();assert.ok(await prefs.getByLabel('Allow optional analytics (disabled)').isDisabled());assert.equal(events,0);await prefs.getByRole('button',{name:'Done',exact:true}).click();
  await page.goto(invitation);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const key=(await page.locator('code').first().textContent()).trim(),otp=createOTP(base32.decode(key));const stepNow=()=>Math.floor(Date.now()/30000);let lastStep=stepNow()-1;
@@ -50,10 +58,10 @@ try{
  await reviewDialog.getByLabel('I reviewed the exact current policy, environment and action.').check();await reviewDialog.getByRole('button',{name:'Confirm activation'}).click();
  async function identity(){const challenge=page.getByRole('dialog',{name:'Confirm your identity'});await challenge.getByLabel('Password').fill(password);await challenge.getByLabel('Authenticator code').fill(await nextCode());await challenge.getByRole('button',{name:'Verify identity'}).click()}
  await identity();await page.getByText('Collection enabled',{exact:true}).waitFor();await page.getByRole('heading',{name:'No eligible views yet'}).waitFor();assert.equal(await total(),0);
- await visitor.bringToFront();await visitor.getByRole('button',{name:'Privacy preferences',exact:true}).first().click();prefs=visitor.getByRole('dialog',{name:'Privacy preferences'});
+ await visitor.bringToFront();prefs=await openPreferences(visitor,'Privacy preferences');
  await prefs.getByRole('button',{name:'Decline optional analytics',exact:true}).click();assert.equal(events,0);await prefs.getByRole('button',{name:'Save preferences'}).click();await prefs.getByText('Optional analytics declined.',{exact:true}).waitFor();await prefs.getByRole('button',{name:'Done',exact:true}).click();
  assert.equal(await total(),0);assert.equal(events,0);
- await visitor.getByRole('button',{name:'Privacy preferences',exact:true}).first().click();await prefs.getByRole('button',{name:'Allow optional analytics',exact:true}).click();assert.equal(await total(),0);await prefs.getByRole('button',{name:'Save preferences'}).click();await prefs.getByText('Optional analytics allowed for this short-lived consent.',{exact:true}).waitFor();
+ prefs=await openPreferences(visitor,'Privacy preferences');await prefs.getByRole('button',{name:'Allow optional analytics',exact:true}).click();assert.equal(await total(),0);await prefs.getByRole('button',{name:'Save preferences'}).click();await prefs.getByText('Optional analytics allowed for this short-lived consent.',{exact:true}).waitFor();
  await mkdir('card-layout-evidence',{recursive:true});await visitor.screenshot({path:'card-layout-evidence/phase5-consent-en-mobile.png',fullPage:true});await prefs.getByRole('button',{name:'Done',exact:true}).click();await waitTotal(1);
  const proofCookie=(await guest.cookies()).find(c=>c.name==='portfolio-consent');assert.ok(proofCookie?.httpOnly&&proofCookie.sameSite==='Strict');
  // Legitimate new document views only; no duplicate hydration or raw history.
@@ -61,7 +69,7 @@ try{
  const second=await guest.newPage();second.setDefaultTimeout(60000);second.on('pageerror',e=>errors.push(e.message));
  await second.bringToFront();await second.goto(origin+'/fa');await second.getByRole('button',{name:'ترجیحات حریم خصوصی',exact:true}).first().waitFor();await waitTotal(6);
  assert.equal(await second.locator('html').getAttribute('dir'),'rtl');
- await second.getByRole('button',{name:'ترجیحات حریم خصوصی',exact:true}).first().click();const faPrefs=second.getByRole('dialog',{name:'ترجیحات حریم خصوصی'});
+ const faPrefs=await openPreferences(second,'ترجیحات حریم خصوصی');
  await faPrefs.getByRole('button',{name:'لغو رضایت',exact:true}).click();await faPrefs.getByRole('button',{name:'ذخیره ترجیحات'}).click();await faPrefs.getByText('تحلیل اختیاری رد شد.',{exact:true}).waitFor();await faPrefs.getByRole('button',{name:'بستن',exact:true}).last().click();
  const rejected=await fetch(origin+'/api/public/analytics/events',{method:'POST',headers:{origin,referer:origin+'/en','content-type':'application/json','user-agent':'Mozilla/5.0 Chrome/149.0',cookie:proofCookie.name+'='+proofCookie.value},body:JSON.stringify({surface:'home',locale:'en',metric:'page_view',nonce:randomUUID()})});assert.equal(rejected.status,403);
  await visitor.bringToFront();await visitor.reload();await visitor.getByRole('heading',{name:'Synthetic portfolio fixture'}).waitFor();assert.equal(await total(),6);

@@ -83,7 +83,7 @@ try{
  await page.getByRole('link',{name:'Activity history',exact:true}).click();await page.getByLabel('Category').selectOption('publication');
  const publication=page.getByRole('row').filter({hasText:'content published'});await publication.getByRole('button',{name:'View safe detail'}).click();await page.getByRole('dialog',{name:'Safe event detail'}).waitFor();
  await page.keyboard.press('Escape');
- await page.getByRole('link',{name:'Operational alerts',exact:true}).click();await page.getByText('No alerts match these filters').waitFor();
+ await page.getByRole('link',{name:'Operational alerts',exact:true}).click();await page.getByRole('heading',{name:'Encrypted backup archive',exact:true}).waitFor();await page.getByText(/No verified backup within the last 24 hours/).waitFor();await page.getByLabel('Category').selectOption('security');await page.getByText('No alerts match these filters').waitFor();
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))}
  await page.screenshot({path:'card-layout-evidence/operations-synthetic-alerts.png',fullPage:true});await publicPage.goto(origin+'/admin/operations/health');await publicPage.waitForURL(/\/admin\/sign-in/);
  assert.deepEqual(errors,[]);await guest.close();await context.close();console.log('Editorial and operations actual browser verification passed: private owner media, bilingual edit, reviewed MFA publication, guest EN/FA and actual dashboard/health/activity/alert controls.');

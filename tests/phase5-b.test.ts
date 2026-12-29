@@ -36,6 +36,12 @@ test('age-bound service audit retention preserves active/recent alert evidence a
   const id=randomUUID();await pool.query("INSERT INTO portfolio.operational_alerts(id,category,source_key,safe_code,source_event_id,state,created_at,last_seen_at,resolved_at) VALUES($1,'security',$2,'security_event',$3,$4,now()-interval '14 months',now()-interval '13 months',CASE WHEN $5::int IS NULL THEN NULL ELSE now()-($5::int*interval '1 month') END)",[id,'synthetic:'+source,source,state,resolvedMonths]);return id;
  };
  const alertActive=await addAlert(active,'open',null),alertAck=await addAlert(acknowledged,'acknowledged',null),alertOld=await addAlert(resolved,'resolved',13),alertRecent=await addAlert(recentlyResolved,'resolved',1);
+ // Integration with Group C: an old terminal notice can retire with its
+ // long-resolved alert; a recent or unsettled notice keeps the evidence.
+ const heldNoticeEvent=randomUUID();await audit(heldNoticeEvent,14);const heldNoticeAlert=await addAlert(heldNoticeEvent,'resolved',13);
+ async function notice(alert:string,old:boolean){const mail=randomUUID();await pool.query("INSERT INTO portfolio.email_outbox(id,purpose,payload_cipher,state,created_at,completed_at) VALUES($1,'operational_alert','synthetic-notice','accepted',now()-interval '14 months',CASE WHEN $2 THEN now()-interval '13 months' ELSE now() END)",[mail,old]);await pool.query("INSERT INTO portfolio.backup_alert_notices(alert_id,safe_code,outbox_id,created_at) VALUES($1,'security_event',$2,CASE WHEN $3 THEN now()-interval '13 months' ELSE now() END)",[alert,mail,old]);return mail}
+ const agedNotice=await notice(alertOld,true),heldNotice=await notice(heldNoticeAlert,false);
+ await assert.rejects(pool.query('DELETE FROM portfolio.backup_alert_notices WHERE alert_id=$1',[alertOld]),{code:'42501'});
  await pool.query("INSERT INTO portfolio.retention_ledger(id,record_id,record_kind,action,created_at) VALUES($1,$2,'contact','purge',now()-interval '14 months')",[tombstone,randomUUID()]);
  await assert.rejects(pool.query('DELETE FROM portfolio.audit_events WHERE event_id=$1',[recent]),{code:'42501'});
  await assert.rejects(pool.query('UPDATE portfolio.audit_events SET occurred_at=now() WHERE event_id=$1',[old]),{code:'42501'});
@@ -44,10 +50,11 @@ test('age-bound service audit retention preserves active/recent alert evidence a
  await assert.rejects(pool.query('DELETE FROM portfolio.retention_ledger WHERE id=$1',[tombstone]),{code:'42501'});
  await assert.rejects(pool.query("SELECT * FROM portfolio.prune_minimized_audit('2050-01-01'::timestamptz)"),{code:'42883'});
  const result=await withTransaction(pruneAuditRetention);assert.ok(result.eventsRemoved>=2);assert.ok(result.alertsRemoved>=1);
- const events=(await pool.query('SELECT event_id FROM portfolio.audit_events WHERE event_id=ANY($1::uuid[])',[[old,recent,active,acknowledged,resolved,recentlyResolved]])).rows.map(v=>v.event_id).sort();
- assert.deepEqual(events,[recent,active,acknowledged,recentlyResolved].sort());
- const alerts=(await pool.query('SELECT id FROM portfolio.operational_alerts WHERE id=ANY($1::uuid[])',[[alertActive,alertAck,alertOld,alertRecent]])).rows.map(v=>v.id).sort();
- assert.deepEqual(alerts,[alertActive,alertAck,alertRecent].sort());
+ const events=(await pool.query('SELECT event_id FROM portfolio.audit_events WHERE event_id=ANY($1::uuid[])',[[old,recent,active,acknowledged,resolved,recentlyResolved,heldNoticeEvent]])).rows.map(v=>v.event_id).sort();
+ assert.deepEqual(events,[recent,active,acknowledged,recentlyResolved,heldNoticeEvent].sort());
+ const alerts=(await pool.query('SELECT id FROM portfolio.operational_alerts WHERE id=ANY($1::uuid[])',[[alertActive,alertAck,alertOld,alertRecent,heldNoticeAlert]])).rows.map(v=>v.id).sort();
+ assert.deepEqual(alerts,[alertActive,alertAck,alertRecent,heldNoticeAlert].sort());
+ assert.equal((await pool.query('SELECT count(*)::int n FROM portfolio.backup_alert_notices WHERE alert_id=$1',[alertOld])).rows[0].n,0);assert.equal((await pool.query('SELECT count(*)::int n FROM portfolio.backup_alert_notices WHERE alert_id=$1',[heldNoticeAlert])).rows[0].n,1);assert.equal((await pool.query('SELECT count(*)::int n FROM portfolio.email_outbox WHERE id=ANY($1::uuid[])',[[agedNotice,heldNotice]])).rows[0].n,2);
  assert.equal((await pool.query('SELECT action FROM portfolio.retention_ledger WHERE id=$1',[tombstone])).rows[0].action,'purge');
  assert.equal((await pool.query("SELECT proconfig::text cfg,prosecdef,proacl::text acl FROM pg_proc WHERE oid='portfolio.prune_minimized_audit()'::regprocedure")).rows[0].prosecdef,true);
  assert.equal((await withTransaction(pruneAuditRetention)).eventsRemoved,0);
