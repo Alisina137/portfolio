@@ -37,3 +37,17 @@ jobs:
           node scripts/verify-phase5-b-integration.mjs
           node scripts/verify-phase5-c-integration.mjs
           npm run check:launch
+  windows-startup:
+    name: Portfolio Windows startup gate
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Reproducible Windows install
+        run: npm ci --include=optional --no-audit --no-fund
+      - name: Native compiler and PostgreSQL restart verification
+        run: node scripts/verify-windows-startup.mjs
