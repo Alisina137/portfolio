@@ -10,6 +10,11 @@ import net from 'node:net';
 import sharp from 'sharp';
 import {startDevelopmentDatabase} from './dev-db.mjs';
 const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+async function assertNoIndex(page){
+ const directives=await page.locator('meta[name=robots]').evaluateAll(tags=>tags.map(tag=>tag.getAttribute('content')??''));
+ assert.ok(directives.length>0,'robots directive required');
+ for(const content of directives)assert.ok(content.split(',').map(v=>v.trim().toLowerCase()).includes('noindex'),'Unexpected indexable metadata: '+content);
+}
 const listener=net.createServer();await new Promise((resolve,reject)=>{listener.once('error',reject);listener.listen(0,'127.0.0.1',resolve)});
 const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
 const db=await startDevelopmentDatabase({kind:'test',webPort:port});
@@ -127,12 +132,12 @@ try{
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'card-layout-evidence/phase3-case-fa-mobile.png',fullPage:true});
  await page.goto(origin+'/fa',{waitUntil:'networkidle'});const rail=page.locator('.project-featured-rail');assert.ok(await rail.evaluate(el=>el.scrollWidth>el.clientWidth));assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'card-layout-evidence/phase3-work-fa-mobile.png',fullPage:true});
  for(const pathName of ['/en/projects/fixture-case-99','/fa/projects/invalid-slug','/en/projects/INVALID']){
-  await page.goto(origin+pathName,{waitUntil:'networkidle'});assert.equal(await page.locator('[data-case-study]').count(),0);assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/);
+  await page.goto(origin+pathName,{waitUntil:'networkidle'});assert.equal(await page.locator('[data-case-study]').count(),0);await assertNoIndex(page);
  }
  // A real archive withdraws the current case and its unique public media. Fresh direct
  // routes must deny even when a previous published homepage cache exists.
  await archiveProject(privateEdit.id,{version:privateEdit.version,revisionId:privateEdit.published.id,confirmed:true,proof},async(_tx,scope,p)=>{assert.equal(scope,projectActionScope(privateEdit.id,'archive',privateEdit.published.id,privateEdit.version));assert.equal(p,proof)});
- await page.goto(origin+'/en/projects/fixture-case-01',{waitUntil:'networkidle'});assert.equal(await page.locator('[data-case-study]').count(),0);assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/);
+ await page.goto(origin+'/en/projects/fixture-case-01',{waitUntil:'networkidle'});assert.equal(await page.locator('[data-case-study]').count(),0);await assertNoIndex(page);
  const assetResult=await page.request.get(origin+home.projects.find(p=>p.id===privateEdit.id).cover.url);assert.equal(assetResult.status(),404);
  assert.deepEqual(errors,[]);await ctx.close();
  console.log('Phase 3 B real publication-backed browser verification: 15 curated cards, search/filter/paging, exact back/focus/scroll, evidence nodes, RTL/mobile Z walkthrough, gallery focus/zoom/retry, approved links, draft and archived denial passed.');
