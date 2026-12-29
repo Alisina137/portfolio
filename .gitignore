@@ -10,3 +10,9 @@ coverage/
 playwright-report/
 test-results/
 .portfolio-backups/
+
+# Isolated local portfolio development database, generated credentials and verification output
+.portfolio-dev/
+.npm-cache/
+phase1-evidence/
+card-layout-evidence/

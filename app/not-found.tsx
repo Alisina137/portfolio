@@ -1,13 +1,4 @@
-import Link from "next/link";
-import { ArrowRightIcon } from "@/components/icons";
-
-export default function NotFound() {
-  return <main id="main" tabIndex={-1} className="recovery-page section-pad">
-    <div className="container recovery-layout">
-      <span className="recovery-code" aria-hidden="true">404 /</span>
-      <div className="recovery-copy"><span className="page-eyebrow">WRONG TURN</span><h1>This page<br/><em>isn’t here.</em></h1><p>The link might have changed, or this project may no longer be publicly listed. You can still explore the currently available work.</p>
-        <div className="recovery-actions"><Link href="/projects" className="button button-primary">Browse projects <ArrowRightIcon /></Link><Link href="/" className="button button-outline">Back home <ArrowRightIcon /></Link></div>
-      </div>
-    </div>
-  </main>;
-}
+import Link from 'next/link';
+import {headers} from 'next/headers';
+import {chooseLocale} from '@/lib/shared/i18n';
+export default async function NotFound(){const locale=chooseLocale((await headers()).get('x-portfolio-locale'));const fa=locale==='fa';return <main className="standalone-state"><div className="panel state-panel"><span className="eyebrow">404</span><h1>{fa?'این صفحه در دسترس نیست.':'This page is not available.'}</h1><p className="muted">{fa?'ممکن است آدرس نادرست باشد یا صفحه دیگر در دسترس نباشد.':'The address may be incorrect or no longer available.'}</p><Link className="button primary" href={'/'+locale}>{fa?'بازگشت به صفحهٔ اصلی':'Go to homepage'}</Link></div></main>;}

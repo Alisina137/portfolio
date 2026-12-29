@@ -1,15 +1,10 @@
-import { type NextRequest, NextResponse } from 'next/server';
-import { localeFromPath } from '@/lib/i18n-core.mjs';
-/** Propagate the URL locale for first-render lang/dir. Never use an untrusted request header. */
-export function proxy(request: NextRequest) {
-  const locale = localeFromPath(request.nextUrl.pathname);
-  const forwarded = new Headers(request.headers);
-  forwarded.set('x-portfolio-locale', locale);
-  const response = NextResponse.next({ request: { headers: forwarded } });
-  // Language preference is a convenience only; the URL always wins.
-  if (/^\/(fa|ps)(\/|$)/.test(request.nextUrl.pathname)) {
-    response.cookies.set('portfolio-language', locale, { path: '/', sameSite: 'lax', secure: request.nextUrl.protocol === 'https:', maxAge: 60 * 60 * 24 * 365 });
-  }
-  return response;
+import {NextResponse,type NextRequest} from 'next/server';
+export function proxy(request:NextRequest){
+  const path=request.nextUrl.pathname;
+  const headers=new Headers(request.headers);
+  // Never accept a caller's locale/panel header; derive both from the actual route.
+  headers.set('x-portfolio-locale',/^\/fa(?:\/|$)/.test(path)?'fa':'en');
+  headers.set('x-portfolio-panel',/^\/admin(?:\/|$)/.test(path)?'admin':'public');
+  return NextResponse.next({request:{headers}});
 }
-export const config = { matcher: ['/((?!api/|_next/|studio/|favicon.ico|robots.txt|sitemap.xml|.*\\.[a-z0-9]+$).*)'] };
+export const config={matcher:['/((?!api/|_next/|favicon.ico|robots.txt|sitemap.xml|.*\\.[a-z0-9]+$).*)']};

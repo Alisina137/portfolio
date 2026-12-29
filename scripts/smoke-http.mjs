@@ -1,75 +1,28 @@
-/** Production server smoke tests; run only after next build, with launch indexing disabled. */
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { isWritingEnabled } from '../lib/writing-core.mjs';
-
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
-if (!fs.existsSync(nextBin)) throw new Error('Run npm install and npm run build first; Next.js is not installed.');
-const port = await new Promise((resolve, reject) => {
-  const s = createServer();
-  s.once('error', reject);
-  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
-});
-const origin = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, [nextBin, 'start', '--hostname', '127.0.0.1', '-p', String(port)], {
-  cwd: root,
-  stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, PORTFOLIO_LAUNCH_APPROVED: 'false', NEXT_PUBLIC_SITE_URL: '' },
-});
-let logs = '';
-server.stdout.on('data', chunk => { logs += chunk.toString(); });
-server.stderr.on('data', chunk => { logs += chunk.toString(); });
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const checks = [];
-const check = (name, ok) => { assert.ok(ok, name); checks.push(name); };
-try {
-  let ready = false;
-  for (let i = 0; i < 80; i++) {
-    if (server.exitCode !== null) throw new Error(`Next server stopped: ${logs.slice(-2000)}`);
-    try { const response = await fetch(origin, { signal: AbortSignal.timeout(1200) }); if (response.status === 200) { ready = true; break; } } catch { /* Server not ready yet. */ }
-    await pause(200);
-  }
-  if (!ready) throw new Error(`Next failed to start: ${logs.slice(-2000)}`);
-  for (const pathname of ['/', '/projects', '/about', '/contact', '/projects/maktablink']) {
-    const response = await fetch(`${origin}${pathname}`);
-    const html = await response.text();
-    check(`${pathname} HTTP 200`, response.status === 200);
-    check(`${pathname} HTML and noindex`, html.includes('<main') && /name="robots"[^>]*noindex/i.test(html));
-    check(`${pathname} security response headers`, response.headers.get('x-content-type-options') === 'nosniff' && response.headers.get('x-frame-options') === 'DENY');
-  }
-  const writingRecords = JSON.parse(fs.readFileSync(path.join(root, 'content', 'writing', 'articles.json'), 'utf8'));
-  const writingLive = isWritingEnabled(writingRecords);
-  for (const pathname of ['/projects/not-an-existing-project', '/unknown-path', '/writing/never-published-article']) {
-    const response = await fetch(`${origin}${pathname}`);
-    check(`${pathname} real 404`, response.status === 404);
-  }
-  const homeHtml = await (await fetch(origin)).text();
-  check('Writing nav respects owner approval', /href="\/writing"/.test(homeHtml) === writingLive);
-  for (const pathname of ['/writing', ...writingRecords.map(a => `/writing/${a.slug}`)]) {
-    const response = await fetch(`${origin}${pathname}`);
-    const isPublishedSlug = pathname === '/writing' || writingRecords.some(a => a.slug === pathname.slice('/writing/'.length) && a.publicationStatus === 'published' && a.ownerApproval === 'owner_approved');
-    check(`${pathname} route matches approval state`, response.status === (writingLive && isPublishedSlug ? 200 : 404));
-  }
-  const robotsResponse = await fetch(`${origin}/robots.txt`);
-  const robots = await robotsResponse.text();
-  check('Preview robots disallow indexing', robotsResponse.status === 200 && robots.includes('Disallow: /'));
-  const sitemapResponse = await fetch(`${origin}/sitemap.xml`);
-  const sitemap = await sitemapResponse.text();
-  check('Preview sitemap has no public URLs', sitemapResponse.status === 200 && !sitemap.includes('<loc>'));
-  for (const pathname of ['/opengraph-image', '/about/opengraph-image', '/projects/maktablink/opengraph-image']) {
-    const response = await fetch(`${origin}${pathname}`);
-    check(`${pathname} PNG image`, response.status === 200 && response.headers.get('content-type')?.includes('image/png'));
-  }
-  console.log(`Production HTTP smoke tests passed: ${checks.length} assertions across home/catalog/cases/about/contact, 404, SEO and security.`);
-} catch (error) {
-  console.error('HTTP smoke failed:', error);
-  console.error('Next server log excerpt:', logs.slice(-3000));
-  process.exitCode = 1;
-} finally {
-  server.kill('SIGTERM');
-}
+import net from 'node:net';
+import {rm} from 'node:fs/promises';
+import {startDevelopmentDatabase} from './dev-db.mjs';
+const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const server=net.createServer();await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r);});const webPort=server.address().port;await new Promise(r=>server.close(r));
+const db=await startDevelopmentDatabase({kind:'test',webPort});
+const base='http://127.0.0.1:'+webPort;
+const child=spawn(process.execPath,[path.join(root,'node_modules','next','dist','bin','next'),'start','--hostname','127.0.0.1','--port',String(webPort)],{cwd:root,stdio:'inherit',env:{...process.env,...db.env}});
+async function get(path){return fetch(base+path,{redirect:'manual'});}
+try{
+ let ready=false;for(let i=0;i<50;i++){try{const r=await get('/api/health');if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,500));}
+ assert.ok(ready,'isolated application/database ready');
+ const redirect=await get('/');assert.ok([307,308].includes(redirect.status));assert.equal(new URL(redirect.headers.get('location'),base).pathname,'/en');
+ for(const locale of ['en','fa']){const r=await get('/'+locale);assert.equal(r.status,200);assert.match(r.headers.get('x-robots-tag')??'',/noindex/);const html=await r.text();assert.match(html,new RegExp('<html[^>]+lang="'+locale+'"'));assert.match(html,new RegExp('dir="'+(locale==='fa'?'rtl':'ltr')+'"'));assert.ok(!/old-project-data-fake-fixture/.test(html));}
+ for(const route of ['/ps','/projects','/studio','/en/nonexistent','/fa/unknown'])assert.equal((await get(route)).status,404,route);
+ const robots=await get('/robots.txt');assert.equal(robots.status,200);assert.match(await robots.text(),/Disallow: \/\s*$/m);
+ const sitemap=await get('/sitemap.xml');assert.equal(sitemap.status,200);assert.ok(!(await sitemap.text()).includes('<loc>'));
+ const home=await get('/api/public/home?locale=en');assert.equal(home.status,200);const body=await home.json();assert.equal(body.data.profile,null);assert.equal(body.data.generation,'0');
+ const etag=home.headers.get('etag');assert.ok(etag);const unchanged=await fetch(base+'/api/public/home?locale=en',{headers:{'If-None-Match':etag}});assert.equal(unchanged.status,304);
+ assert.equal((await get('/api/public/home?locale=ps')).status,422);
+ // Prior unauthenticated owner content must not be served; B adds real authentication redirects.
+ const admin=await get('/admin');assert.ok([307,308].includes(admin.status),'unauthenticated owner shell redirected');assert.equal(new URL(admin.headers.get('location'),base).pathname,'/admin/sign-in');assert.equal((await get('/api/admin/me')).status,401);assert.equal((await get('/admin/sign-in')).status,200);assert.equal((await get('/api/private-unused-auth/get-session')).status,404);
+ console.log('HTTP acceptance: root redirect; EN/FA; noindex; honest unsupported routes; empty + ETag; database readiness; owner boundary passed.');
+}finally{child.kill('SIGTERM');await new Promise(r=>{const timer=setTimeout(r,3000);child.once('exit',()=>{clearTimeout(timer);r();});});await db.stop();if(path.basename(db.directory).startsWith('test-')&&path.dirname(db.directory)===path.join(root,'.portfolio-dev'))await rm(db.directory,{recursive:true,force:true});}
