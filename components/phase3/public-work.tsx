@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {DataSkeleton,EmptyState,ErrorState,Panel} from '@/components/core/ui';
+import {DataSkeleton,ErrorState,Panel} from '@/components/core/ui';
 import {usePublicSnapshot} from '@/components/core/public-data';
 import type {Locale} from '@/lib/shared/i18n';
 import {publicLabels} from '@/lib/shared/i18n';
 import type {PublicProjectCard} from '@/lib/shared/public-profile';
 import {orderedProjects,projectPage,PROJECT_PAGE_SIZE} from '@/lib/shared/phase3/discovery';
 import {classificationLabel,projectCopy,projectHref,safeProjectImage} from './public-copy';
+import {PublicEmpty,PublicSectionHeading} from './public-section-ui';
 import '@/styles/phase3-public.css';
 
 const PAGE_SIZE=PROJECT_PAGE_SIZE;
@@ -26,9 +27,9 @@ export function ProjectImage({image,locale,large=false}:{image:PublicProjectCard
 function ProjectCard({project,locale,flagship=false,onOpen,instance}:{project:PublicProjectCard;locale:Locale;flagship?:boolean;onOpen?:(id:string)=>void;instance:string}){
  const t=projectCopy[locale],key=instance+'-'+project.id;
  return <article className={'project-card panel'+(flagship?' project-card-flagship':'')} data-project-card={project.id}>
-  <ProjectImage image={project.cover} locale={locale} large={flagship}/>
+  <div className="project-art"><ProjectImage image={project.cover} locale={locale} large={flagship}/></div>
   <div className="project-card-copy stack">
-   <div className="row">{flagship&&<span className="eyebrow">{t.flagship}</span>}<span className={'badge '+(project.status==='completed'?'ok':'info')}>{t[project.status]}</span></div>
+   <div className="row project-meta">{flagship&&<span className="eyebrow">{t.flagship}</span>}<span className={'badge '+(project.status==='completed'?'ok':'info')}>{t[project.status]}</span>{!!project.platforms.length&&<span className="project-platforms">{project.platforms.join(' · ')}</span>}</div>
    <h3><Link href={projectHref(locale,project.slug)} id={key} className="project-card-link" onClick={()=>onOpen?.(key)}>{project.title}</Link></h3>
    <p className="project-summary muted">{project.summary}</p>
    {project.technologies.length>0&&<ul className="project-tech-list" aria-label={t.technologies}>{project.technologies.slice(0,4).map((v,i)=><li key={i}>{v}</li>)}</ul>}
@@ -64,12 +65,12 @@ export function WorkSection({locale}:{locale:Locale}){
  const clear=()=>modify({query:'',platform:'',status:'',limit:PAGE_SIZE});
  const uncuratedPreview=!listing.flagship&&!listing.featured.length?listing.remaining.slice(0,3):[];
  const showResults=filters.expanded&&restored;
- return <section className="section stack-lg work-section" id="work" aria-labelledby="work-heading"><div className="row between"><div className="stack"><h2 id="work-heading">{t.work}</h2><p className="muted">{t.workIntro}</p></div>{!!listing.all.length&&<button className="button" type="button" aria-expanded={filters.expanded} aria-controls="all-projects" onClick={()=>modify({expanded:!filters.expanded})}>{filters.expanded?t.hideAll:t.viewAll}</button>}</div>
-  {!snapshot?<Panel>{view.unavailable?<ErrorState title={publicLabels[locale].generalError} retry={publicLabels[locale].retry} onRetry={()=>void view.refresh()}/>:<DataSkeleton shape="list" label={publicLabels[locale].updating}/>}</Panel>:!listing.all.length?<Panel><EmptyState title={t.none} description={t.noneDescription}/></Panel>:<>
+ return <section className="section stack-lg work-section public-editorial-section" id="work" aria-labelledby="work-heading"><PublicSectionHeading locale={locale} index="01" title={t.work} titleId="work-heading" description={t.workIntro} action={!!listing.all.length&&<button className="button work-list-toggle" type="button" aria-expanded={filters.expanded} aria-controls="all-projects" onClick={()=>modify({expanded:!filters.expanded})}>{filters.expanded?t.hideAll:t.viewAll}<span aria-hidden="true" className="work-toggle-icon">{filters.expanded?'−':'+'}</span></button>}/>
+  {!snapshot?<Panel>{view.unavailable?<ErrorState title={publicLabels[locale].generalError} retry={publicLabels[locale].retry} onRetry={()=>void view.refresh()}/>:<DataSkeleton shape="list" label={publicLabels[locale].updating}/>}</Panel>:!listing.all.length?<PublicEmpty title={t.none} description={t.noneDescription} kind="work"/>:<>
    {listing.flagship&&<ProjectCard project={listing.flagship} locale={locale} flagship onOpen={saveReturn} instance="flagship"/>}
-   {!!(listing.featured.length||uncuratedPreview.length)&&<div className="stack"><h3>{listing.featured.length?t.featured:t.browse}</h3><div className="project-featured-rail" ref={rail} data-featured-rail>{(listing.featured.length?listing.featured:uncuratedPreview).map(p=><ProjectCard key={p.id} project={p} locale={locale} onOpen={saveReturn} instance="featured"/>)}</div></div>}
+   {!!(listing.featured.length||uncuratedPreview.length)&&<div className="stack public-featured"><h3 className="public-subheading">{listing.featured.length?t.featured:t.browse}</h3><div className="project-featured-rail" ref={rail} data-featured-rail>{(listing.featured.length?listing.featured:uncuratedPreview).map(p=><ProjectCard key={p.id} project={p} locale={locale} onOpen={saveReturn} instance="featured"/>)}</div></div>}
    <div id="all-projects" hidden={!showResults} className="stack-lg">
-    <h3>{t.all}</h3>
+    <h3 className="public-subheading">{t.all}</h3>
     <div className="project-filters panel">
      <label className="field"><span className="label">{t.search}</span><input className="input" type="search" value={filters.query} maxLength={180} placeholder={t.searchHint} onChange={e=>modify({query:e.currentTarget.value,limit:PAGE_SIZE})}/></label>
      <label className="field"><span className="label">{t.platform}</span><select className="select" value={platform} onChange={e=>modify({platform:e.currentTarget.value,limit:PAGE_SIZE})}><option value="">{t.allPlatforms}</option>{platforms.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
@@ -77,7 +78,7 @@ export function WorkSection({locale}:{locale:Locale}){
      <button className="button" type="button" disabled={!effectiveFilters.query&&!platform&&!filters.status} onClick={clear}>{t.clear}</button>
     </div>
     <p className="small muted" role="status" aria-live="polite">{t.results(page.items.length,page.total)}</p>
-    {page.items.length?<div className="project-list">{page.items.map(p=><ProjectCard key={p.id} project={p} locale={locale} onOpen={saveReturn} instance="list"/>)}</div>:<Panel><EmptyState title={t.noResults} action={<button className="button" type="button" onClick={clear}>{t.clear}</button>}/></Panel>}
+    {page.items.length?<div className="project-list">{page.items.map(p=><ProjectCard key={p.id} project={p} locale={locale} onOpen={saveReturn} instance="list"/>)}</div>:<PublicEmpty title={t.noResults} kind="search" action={<button className="button" type="button" onClick={clear}>{t.clear}</button>}/>}
     {more&&<div className="row"><button className="button" type="button" onClick={()=>modify({limit:page.next??filters.limit})}>{t.more}</button></div>}
    </div>
   </>}

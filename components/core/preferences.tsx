@@ -14,7 +14,7 @@ export function ThemeControl({locale='en',panel,theme,onChange}:{locale?:Locale;
  function select(v:Theme){onChange(v);document.documentElement.dataset.theme=v;document.cookie='portfolio-'+panel+'-theme='+v+'; Path=/; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');}
  return <label className="theme-control"><span className="sr-only">{t.theme}</span><select className="theme-select" aria-label={t.theme} value={theme} onChange={e=>select(e.currentTarget.value as Theme)}>{(['light','dark','system'] as Theme[]).map(v=><option key={v} value={v}>{t[v]}</option>)}</select></label>;
 }
-const publicSuffix=(path:string)=>{const suffix=path.replace(/^\/(?:en|fa)(?=\/|$)/,'');return ['/privacy','/terms','/cv'].includes(suffix)||/^\/projects\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(suffix)&&suffix.length<=190?suffix:'';};
+const publicSuffix=(path:string)=>{const suffix=path.replace(/^\/(?:en|fa)(?=\/|$)/,'');return ['/privacy','/terms','/cv','/book','/book/link','/privacy/request'].includes(suffix)||/^\/projects\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(suffix)&&suffix.length<=190?suffix:'';};
 const safeAnchor=(hash:string)=>/^#(?:work|about|services|contact|skills|experience|cv|walkthrough|policy-section-\d{1,3}|skill-[0-9a-f-]{36}|service-[0-9a-f-]{36}|case-(?:overview|problem|role|features|architecture|challenges|outcomes))$/.test(hash)?hash:'';
 export function LanguageSwitch({locale}:{locale:Locale}){
  const next=locale==='en'?'fa':'en',path=usePathname(),router=useRouter();

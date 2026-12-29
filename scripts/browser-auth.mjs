@@ -44,6 +44,20 @@ try{
  assert.equal((await page.request.get(origin+'/api/admin/me')).status(),401);
  await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify',exact:true}).click();await page.waitForURL(origin+'/admin');
  await page.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();assert.equal((await page.request.get(origin+'/api/admin/me')).status(),200);
+ // Verify the owner dashboard's actual responsive workspace and navigation using the
+ // authenticated synthetic owner and real database-backed counts.
+ await page.getByRole('link',{name:'Open inbox'}).waitFor();await page.getByRole('link',{name:'Review consultations'}).waitFor();
+ await page.setViewportSize({width:1440,height:900});
+ assert.equal(await page.locator('.dashboard-metric').count(),4);
+ const desktopShell=await page.evaluate(()=>({sidebar: getComputedStyle(document.querySelector('.admin-workspace > .admin-sidebar')).position,content:getComputedStyle(document.querySelector('.admin-content-wrap')).overflowY,bodyWidth:document.documentElement.scrollWidth,viewport:innerWidth,metricCols:getComputedStyle(document.querySelector('.dashboard-metrics')).gridTemplateColumns.split(' ').length}));
+ assert.equal(desktopShell.sidebar,'fixed');assert.equal(desktopShell.content,'auto');assert.ok(desktopShell.bodyWidth<=desktopShell.viewport+1);assert.equal(desktopShell.metricCols,4);
+ await page.screenshot({path:'card-layout-evidence/owner-dashboard-1440.png',fullPage:true});
+ await page.getByRole('combobox',{name:'Theme',exact:true}).selectOption('dark');assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');await page.screenshot({path:'card-layout-evidence/owner-dashboard-dark.png',fullPage:true});
+ await page.getByRole('combobox',{name:'Theme',exact:true}).selectOption('system');
+ await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'card-layout-evidence/owner-dashboard-390.png',fullPage:true});
+ const drawerTrigger=page.getByRole('button',{name:'Menu',exact:true});await drawerTrigger.click();
+ const drawer=page.getByRole('dialog',{name:'Navigation'});await drawer.getByRole('link',{name:'Messages',exact:true}).waitFor();assert.equal(await drawer.getByRole('link',{name:'Dashboard',exact:true}).getAttribute('aria-current'),'page');await drawer.getByRole('button',{name:'Close navigation'}).click();await drawer.waitFor({state:'hidden'});
+
  await page.goto(origin+'/admin/settings/profile');await page.getByLabel('Display name').fill('Synthetic browser owner');await page.getByRole('button',{name:'Save profile'}).click();await page.getByText('Private profile saved.').waitFor();assert.equal(await page.getByLabel('Display name').inputValue(),'Synthetic browser owner');
  await page.goto(origin+'/admin/settings/security');await page.getByRole('heading',{name:'Security',exact:true}).waitFor();await page.getByText('MFA is active').waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  await page.screenshot({path:'card-layout-evidence/owner-security-mobile.png',fullPage:true});
