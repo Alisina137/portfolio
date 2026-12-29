@@ -51,7 +51,7 @@ test('all newly protected unauthenticated operational handlers fail closed; cros
 });
 test('production database is separately pinned, TLS verified and runtime-only before network access',async()=>{
  const {productionDatabaseURL}=await import('../lib/shared/production-db.mjs');
- const host='ep-synthetic-prod.c-9.eu-central-1.aws.neon.tech',env={PORTFOLIO_RUNTIME_ENV:'production',PORTFOLIO_RELEASE_APPROVED:'true',PORTFOLIO_PRODUCTION_DATABASE_HOST:host,PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_prod'};
+ const host='ep-synthetic-prod.c-9.eu-central-1.aws.neon.tech',env={NODE_ENV:'test' as const,PORTFOLIO_RUNTIME_ENV:'production',PORTFOLIO_RELEASE_APPROVED:'true',PORTFOLIO_PRODUCTION_DATABASE_HOST:host,PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_prod'};
  const valid='postgresql://portfolio_runtime:synthetic@'+host+'/portfolio_prod?sslmode=verify-full';
  assert.equal(productionDatabaseURL(valid,env),valid);
  for(const raw of [valid.replace('verify-full','require'),valid.replace('portfolio_runtime','portfolio_migrator'),valid.replace(host,HOSTED_DEV.host),valid.replace('portfolio_prod','portfolio_dev'),valid+'&options=unsafe'])assert.throws(()=>productionDatabaseURL(raw,env));
