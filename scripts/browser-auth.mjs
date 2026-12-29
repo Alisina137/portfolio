@@ -32,7 +32,7 @@ try{
  }
  const context=await browser.newContext({viewport:{width:390,height:850},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/admin/settings/profile');await page.waitForURL(/\/admin\/sign-in/);assert.equal((await page.request.get(origin+'/api/admin/me')).status(),401);
- await page.goto(invite);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);
+ await page.goto(invite);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);
  await page.getByRole('button',{name:'Show new password',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'text');await page.getByRole('button',{name:'Hide new password',exact:true}).click();assert.equal(await page.locator('input[name=password]').getAttribute('type'),'password');
  await page.getByRole('button',{name:'Show confirm new password',exact:true}).click();assert.equal(await page.locator('input[name=confirm]').getAttribute('type'),'text');await page.getByRole('button',{name:'Hide confirm new password',exact:true}).click();assert.equal(await page.locator('input[name=confirm]').getAttribute('type'),'password');
  await page.getByRole('button',{name:'Cancel setup',exact:true}).click();await page.getByRole('dialog',{name:'Cancel secure setup?'}).getByRole('button',{name:'Keep setup open'}).click();assert.equal(await page.locator('input[name=password]').inputValue(),password);
