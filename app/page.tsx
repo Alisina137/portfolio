@@ -1,6 +1,4 @@
-import { PortfolioLanding } from "@/components/portfolio-landing";
-
-/** The homepage is the primary portfolio. All top navigation anchors land here. */
-export default function HomePage() {
-  return <PortfolioLanding locale="en" />;
-}
+import {redirect} from 'next/navigation';
+import {cookies} from 'next/headers';
+import {chooseLocale} from '@/lib/shared/i18n';
+export default async function Root(){redirect('/'+chooseLocale((await cookies()).get('portfolio-public-locale')?.value));}

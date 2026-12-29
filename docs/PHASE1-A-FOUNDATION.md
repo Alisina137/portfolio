@@ -1,0 +1,17 @@
+# Phase 1 / Group A — development foundation
+
+Base main and observed live Render release: `70f29d27d3d5d0a43e105a30a03cbc4011c30fad`. The previous source is retained under `legacy-v1/`. It is not part of the new route tree, nor are its old private/public content records imported. `netlify.toml` is a historical configuration; no external combined commit status identifies Netlify as an active host. Provider-side Netlify settings were not independently accessible. Render automatic deployment must be disabled and verified by the integration owner before any main integration. No production access, migration, or deployment is attempted by Group A.
+
+## Local setup and data contract
+
+Node 24 and `npm ci`, then `npm run dev` starts PostgreSQL on loopback and one Next.js process. The local persistent cluster and generated development-only credentials are under ignored `.portfolio-dev/`; tests use a fresh disposable database and runtime credentials scoped to that database. Existing production data is never cloned or used. `npm run start` previews a built app against the local development cluster; `npm run check:launch` is a development-only guard, not release approval. A future Code 7 launch requires separate production settings and migrations after approval.
+
+The migrator (`scripts/migrate.mjs`) applies checksum-ledgered migrations using its separate role. Runtime DB connections validate the database environment marker and use schema `portfolio`. Group B owns migration 0002 and authenticated routes, Group C migration 0003 and editorial writes. Group B replaces the fail-closed `app/admin/page.tsx` stub with the guarded dashboard (or moves the route into its protected route group); `AdminShell` and `AdminEntryShell` are shared components. `OwnerCacheProvider` takes an opaque session scope, with `/api/admin/me` returning `{data:{sessionScope}}`; sign-out and session invalidation clear in-memory private data. `lib/server/http.ts` provides JSON body bounds, origin guard, and sanitized typed errors. `lib/server/public-profile.ts` exposes `publishProfiles`, `invalidatePublicProfile`, and projected `readPublicSnapshot`; C invokes `publishProfiles` within its exact-revision transaction, calls invalidation only after commit, and never writes private fields into published snapshots. The public endpoint serves only published data, locale-scoped ETags, and noindex. The authoritative DTO is `lib/shared/public-profile.ts`.
+
+## UX boundaries
+
+Global Azure Precision tokens, bundled Inter and Noto Sans Arabic, EN and FA public locales, English admin, separate theme preferences, structural skeletons and distinct unavailable/offline/empty states. No fictional biography, owner identity, booking links, or project data. Public header and footer remain outside the dynamic snapshot boundary; cached content stays visible while revalidating. Admin shell has fixed-width sidebar and independent scrollable content, with keyboard-accessible controls and responsive drawer. Future feature links only become visible when the corresponding real route exists.
+
+## Verification
+
+`npm run verify`, `npm run smoke:http`, `npm run check:launch`; browser acceptance (`scripts/verify-project-card-layout.mjs`) verifies current foundation geometry, direction, theme, and accessibility at phone/tablet/desktop widths. The historical workflow and job identifiers are retained; obsolete v1 card assertions remain archived, and real rebuilt project-card checks will be added when that feature is implemented. No CI run or push is claimed by Group A.

@@ -1,0 +1,68 @@
+import { mkdir,readFile,writeFile,access,mkdtemp } from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {randomBytes} from 'node:crypto';
+import net from 'node:net';
+import EmbeddedPostgres from 'embedded-postgres';
+import pg from 'pg';
+import {migrateLocal} from './migrate.mjs';
+const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const base=path.join(ROOT,'.portfolio-dev');
+const exists=async p=>{try{await access(p);return true;}catch{return false;}};
+const randomSecret=()=>randomBytes(32).toString('hex');
+async function freePort(){const server=net.createServer();await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
+const cstr=(role,password,port,db)=>'postgresql://'+role+':'+encodeURIComponent(password)+'@127.0.0.1:'+port+'/'+db;
+function quotedGenerated(secret){if(!/^[0-9a-f]{64}$/.test(secret))throw new Error('Invalid local credential file. Keep database and credentials together; do not reset.');return "'"+secret+"'";}
+
+export async function startDevelopmentDatabase({kind='development',port,webPort=3000}={}){
+ if(!['development','test'].includes(kind))throw new Error('Only isolated development and test databases may be started by this launcher.');
+ await mkdir(base,{recursive:true,mode:0o700});
+ const directory=kind==='test'?await mkdtemp(path.join(base,'test-')):path.join(base,'development');
+ await mkdir(directory,{recursive:true,mode:0o700});
+ const dataDir=path.join(directory,'postgres'),secretsPath=path.join(directory,'local-secrets.json');
+ const selectedPort=port??(kind==='test'?await freePort():Number(process.env.PORTFOLIO_DEV_DB_PORT??55436));
+ if(!Number.isInteger(selectedPort)||selectedPort<1024||selectedPort>65535)throw new Error('Invalid isolated PostgreSQL port.');
+ let secrets;
+ if(await exists(secretsPath)){secrets=JSON.parse(await readFile(secretsPath,'utf8'));for(const k of ['superPassword','migratorPassword','runtimePassword','authSecret'])quotedGenerated(secrets[k]);}
+ else {
+  if(await exists(path.join(dataDir,'PG_VERSION')))throw new Error('Existing development cluster has no local credential file; refuse destructive reset.');
+  secrets={superPassword:randomSecret(),migratorPassword:randomSecret(),runtimePassword:randomSecret(),authSecret:randomSecret()};
+  await writeFile(secretsPath,JSON.stringify(secrets,null,2)+'\n',{mode:0o600,flag:'wx'});
+ }
+ let startupLog='';
+ const cluster=new EmbeddedPostgres({databaseDir:dataDir,user:'portfolio_local_admin',password:secrets.superPassword,port:selectedPort,persistent:true,autoRehydrateSymlinks:true,authMethod:'scram-sha-256',postgresFlags:['-c','listen_addresses=127.0.0.1','-c','unix_socket_directories=','-c','log_statement=none'],onLog:message=>{startupLog=(startupLog+String(message)).slice(-4000);},onError:()=>{}});
+ let started=false;
+ const dbName=kind==='test'?'portfolio_test':'portfolio_dev';
+ try{
+  if(!(await exists(path.join(dataDir,'PG_VERSION'))))await cluster.initialise();
+  try{await cluster.start();started=true;}catch{throw new Error('Isolated PostgreSQL did not start: '+startupLog.split('\n').filter(line=>/FATAL|PANIC|ERROR|could not|permission denied/i.test(line)).join(' ' ).slice(0,800));}
+  const admin=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,'postgres')});
+  await admin.connect();
+  try {
+   for(const [role,pw] of [['portfolio_migrator',secrets.migratorPassword],['portfolio_runtime',secrets.runtimePassword]]){
+    const has=(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1',[role])).rowCount;
+    if(!has)await admin.query('CREATE ROLE '+role+' LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '+quotedGenerated(pw));
+   }
+   if(!(await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[dbName])).rowCount)await admin.query('CREATE DATABASE '+dbName+' OWNER portfolio_migrator');
+   await admin.query('REVOKE ALL ON DATABASE '+dbName+' FROM PUBLIC');
+   await admin.query('GRANT CONNECT ON DATABASE '+dbName+' TO portfolio_runtime, portfolio_migrator');
+  } finally { await admin.end(); }
+  const setup=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,dbName)});
+  await setup.connect();
+  try{
+   await setup.query('CREATE SCHEMA IF NOT EXISTS portfolio AUTHORIZATION portfolio_migrator');
+   await setup.query('REVOKE ALL ON SCHEMA portfolio FROM PUBLIC');
+   await setup.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+   await setup.query('GRANT USAGE ON SCHEMA portfolio TO portfolio_runtime');
+   await setup.query('ALTER DEFAULT PRIVILEGES FOR ROLE portfolio_migrator IN SCHEMA portfolio GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO portfolio_runtime');
+   await setup.query('ALTER DEFAULT PRIVILEGES FOR ROLE portfolio_migrator IN SCHEMA portfolio GRANT USAGE, SELECT ON SEQUENCES TO portfolio_runtime');
+   await setup.query('ALTER ROLE portfolio_runtime IN DATABASE '+dbName+' SET search_path TO portfolio, public');
+   await setup.query('ALTER ROLE portfolio_migrator IN DATABASE '+dbName+' SET search_path TO portfolio, public');
+  }finally{await setup.end();}
+  const migrationURL=cstr('portfolio_migrator',secrets.migratorPassword,selectedPort,dbName);
+  await migrateLocal({migrationURL,kind});
+  const runtimeURL=cstr('portfolio_runtime',secrets.runtimePassword,selectedPort,dbName);
+  return {runtimeURL,migrationURL,directory,dataDir,port:selectedPort,stop:async()=>{if(started){started=false;await cluster.stop();}},
+   env:{PORTFOLIO_RUNTIME_ENV:kind,PORTFOLIO_HOSTED_DEV_APPROVED:'false',PORTFOLIO_MEDIA_MODE:'local',PORTFOLIO_NEON_DEV_STORAGE_APPROVED:'false',...(kind==='test'?{PORTFOLIO_OLLAMA_ENABLED:'false'}:{}),PORTFOLIO_DATABASE_URL:runtimeURL,PORTFOLIO_APP_ORIGIN:'http://localhost:'+webPort,PORTFOLIO_AUTH_SECRET:secrets.authSecret,PORTFOLIO_RELEASE_APPROVED:'false',PORTFOLIO_MAIL_MODE:'local',PORTFOLIO_MAIL_SINK_DIRECTORY:path.join(directory,'mail'),PORTFOLIO_DEV_MEDIA_DIRECTORY:path.join(directory,'media')}};
+ }catch(e){if(started){try{await cluster.stop();}catch{}}throw e;}
+}

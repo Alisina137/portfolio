@@ -5,18 +5,15 @@ on:
     paths:
       - .github/workflows/project-card-layout-acceptance.yml
       - scripts/verify-project-card-layout.mjs
-      - components/project-card.tsx
-      - components/portfolio-landing.tsx
-      - components/card-carousel.tsx
-      - components/site-header.tsx
-      - components/site-footer.tsx
-      - app/page.tsx
-      - styles/portfolio-landing.css
-      - tests/landing-architecture.test.mjs
-      - components/projects-explorer.tsx
-      - components/locale-catalog-explorer.tsx
-      - styles/project-cards-compact.css
-      - app/layout.tsx
+      - 'components/core/**'
+      - 'app/**'
+      - 'styles/**'
+      - 'lib/**'
+      - package-lock.json
+      - 'scripts/dev*.mjs'
+      - 'migrations/**'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +21,7 @@ jobs:
   check:
     # Playwright 1.56 supports Ubuntu 24.04; newer ubuntu-latest images break browser install.
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,9 +33,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
         env:
-          PORTFOLIO_LAUNCH_APPROVED: 'false'
-          PORTFOLIO_STUDIO_ENABLED: 'false'
-          PORTFOLIO_CONTACT_ENABLED: 'false'
+          PORTFOLIO_RELEASE_APPROVED: 'false'
       - name: Install dedicated browser test runtime
         shell: bash
         run: |
@@ -54,11 +49,14 @@ jobs:
           done
           cat /tmp/portfolio-card-next.log
           exit 1
-      - name: Assert responsive lead, compact cards, links and filtered catalog
+      - name: Assert responsive Phase 1 foundation (project cards are Phase 3)
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/portfolio-browser/node_modules/playwright/index.mjs
           CARD_LAYOUT_URL: http://127.0.0.1:3187
-        run: node scripts/verify-project-card-layout.mjs
+        run: |
+          node scripts/verify-project-card-layout.mjs
+          node --conditions=react-server --import tsx scripts/browser-auth.mjs
+          node --conditions=react-server --import tsx scripts/verify-editorial-browser.mjs
       - name: Save layout screenshots and measurements
         if: always()
         uses: actions/upload-artifact@v4
