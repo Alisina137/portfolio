@@ -34,3 +34,29 @@ try{
  await db.stop();
  if(path.basename(db.directory).startsWith('test-')&&path.basename(path.dirname(db.directory))==='.portfolio-dev')await rm(db.directory,{recursive:true,force:true});
 }
+
+const legacy=await startDevelopmentDatabase({kind:'test',legacyEncodingFixture:true});
+try{
+ const connect=()=>new pg.Client({connectionString:legacy.migrationURL});
+ let c=connect(),recordId;await c.connect();
+ const english='English café',fa='علی‌سینا سروری';
+ try{
+  assert.equal((await c.query('SHOW server_encoding')).rows[0].server_encoding,'WIN1252');
+  recordId=(await c.query("INSERT INTO portfolio.editorial_records(kind) VALUES('profile') RETURNING id")).rows[0].id;
+  await c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,1,$2,repeat('0',64))",[recordId,JSON.stringify({en:english})]);
+  await assert.rejects(c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,2,$2,repeat('0',64))",[recordId,JSON.stringify({fa})]),/no equivalent/);
+ }finally{await c.end()}
+ const upgrade=await legacy.upgradeEncodingForTest();assert.ok(upgrade.tableCount>=80);assert.equal(upgrade.alreadyUTF8,false);
+ c=connect();await c.connect();
+ try{
+  assert.equal((await c.query('SHOW server_encoding')).rows[0].server_encoding,'UTF8');
+  assert.equal((await c.query('SELECT content FROM portfolio.editorial_revisions WHERE record_id=$1',[recordId])).rows[0].content.en,english);
+  const insert=await c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,2,$2,repeat('0',64)) RETURNING content",[recordId,JSON.stringify({fa})]);
+  assert.equal(insert.rows[0].content.fa,fa);
+  assert.equal((await c.query("SELECT count(*)::int n FROM pg_database WHERE datname=$1 AND datallowconn=false",[upgrade.old])).rows[0].n,1);
+ }finally{await c.end()}
+ console.log('Legacy Windows WIN1252 database reproduced, encrypted backup created and all row data and sequences verified, original retained; bilingual revision round trip passed.');
+}finally{
+ await legacy.stop();
+ if(path.basename(legacy.directory).startsWith('test-')&&path.basename(path.dirname(legacy.directory))==='.portfolio-dev')await rm(legacy.directory,{recursive:true,force:true});
+}

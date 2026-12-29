@@ -6,14 +6,16 @@ import pg from 'pg';
 import {hostedDevURL} from '../lib/shared/hosted-dev.mjs';
 const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const loopback=new Set(['localhost','127.0.0.1','[::1]','::1']);
-function assertDevMigrationTarget(raw,kind){
+function assertDevMigrationTarget(raw,kind,encodingUpgradeTarget){
  if(kind==='development'&&process.env.PORTFOLIO_HOSTED_DEV_APPROVED==='true'){hostedDevURL(raw,'portfolio_migrator');return true;}
  const parsed=new URL(raw);const name=decodeURIComponent(parsed.pathname.slice(1));
- if(!['development','test'].includes(kind)||!loopback.has(parsed.hostname)||name!=='portfolio_'+(kind==='test'?'test':'dev')||decodeURIComponent(parsed.username)!=='portfolio_migrator')throw new Error('Refusing migration: target is not the isolated portfolio development/test database.');
+ const allowedName='portfolio_'+(kind==='test'?'test':'dev');
+ const validName=name===allowedName||(process.platform==='win32'&&name===encodingUpgradeTarget&&new RegExp('^'+allowedName+'_utf8[0-9a-f]{12}$').test(name));
+ if(!['development','test'].includes(kind)||!loopback.has(parsed.hostname)||!validName||decodeURIComponent(parsed.username)!=='portfolio_migrator')throw new Error('Refusing migration: target is not the isolated portfolio development/test database.');
  return false;
 }
-export async function migrateLocal({migrationURL,kind}){
- const hosted=assertDevMigrationTarget(migrationURL,kind);
+export async function migrateLocal({migrationURL,kind,encodingUpgradeTarget}){
+ const hosted=assertDevMigrationTarget(migrationURL,kind,encodingUpgradeTarget);
  const client=new pg.Client({connectionString:migrationURL,...(hosted?{ssl:{rejectUnauthorized:true}}:{}),connectionTimeoutMillis:7000,options:'-c search_path=portfolio,public -c statement_timeout=20000'});
  await client.connect();
  try {
