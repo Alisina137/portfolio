@@ -7,6 +7,7 @@ import {websitePolicies} from '@/lib/shared/phase2/c';
 import type {PublicSectionMap} from '@/lib/shared/phase2/sections';
 import {Button,Dialog,DataSkeleton,EmptyState,ErrorState,Panel,Status} from '@/components/core/ui';
 import {usePublicSnapshot} from '@/components/core/public-data';
+import {OptionalConsentPanel,PublicAggregateTracker} from '@/components/phase5/consent-client';
 import '@/styles/website.css';
 
 export function PrivacyPreferencesButton({locale}:{locale:Locale}){
@@ -15,13 +16,13 @@ export function PrivacyPreferencesButton({locale}:{locale:Locale}){
  return <><Button variant="ghost" className="compact" onClick={()=>setOpen(true)}>{title}</Button>
  <Dialog open={open} title={title} onClose={()=>setOpen(false)} closeLabel={fa?'بستن':'Close'}><div className="stack" lang={locale} dir={fa?'rtl':'ltr'}>
  <Panel className="panel-tight stack"><h3>{fa?'تنظیمات ضروری':'Necessary settings'}</h3><p>{fa?'ترجیحات زبان و پوسته برای نمایش سایت استفاده می‌شود. تنظیمات ضروری ردیابی اختیاری نیستند.':'Language and theme preferences support the website interface. Necessary settings are not optional tracking.'}</p></Panel>
- <Panel className="panel-tight stack"><h3>{fa?'تحلیل آماری اختیاری':'Optional aggregate analytics'}</h3><p>{fa?'در صورت فعال‌سازی آینده، تحلیل اختیاری فقط با رضایت صریح شما آغاز می‌شود.':'If this is enabled in a future release, optional aggregate analytics would require your explicit consent first.'}</p><Status>{fa?'توسط مالک فعال نشده است؛ تحلیل اختیاری غیرفعال است.':'Not enabled by the owner. Optional analytics is off.'}</Status><label className="row"><input type="checkbox" checked={false} disabled readOnly/>{fa?'اجازه تحلیل اختیاری (غیرفعال)':'Allow optional analytics (disabled)'}</label></Panel>
+ <OptionalConsentPanel locale={locale} open={open}/>
  <Link href={localePath(locale,'/privacy')} onClick={()=>setOpen(false)}>{fa?'خواندن سیاست حریم خصوصی':'Read the privacy policy'}</Link><Link href={localePath(locale,'/privacy/request')} onClick={()=>setOpen(false)}>{fa?'درخواست مربوط به معلومات شخصی':'Request access or deletion of personal data'}</Link>
  <div className="row"><Button variant="primary" onClick={()=>setOpen(false)}>{fa?'بستن':'Done'}</Button></div>
  </div></Dialog></>;
 }
 export function WebsiteFooterLinks({locale}:{locale:Locale}){
- const fa=locale==='fa';return <nav className="website-policy-footer" aria-label={fa?'پیوندهای قانونی':'Legal and privacy'}><Link href={localePath(locale,'/privacy')}>{fa?'حریم خصوصی':'Privacy'}</Link><Link href={localePath(locale,'/terms')}>{fa?'شرایط استفاده':'Terms'}</Link><PrivacyPreferencesButton locale={locale}/></nav>;
+ const fa=locale==='fa';return <><PublicAggregateTracker/><nav className="website-policy-footer" aria-label={fa?'پیوندهای قانونی':'Legal and privacy'}><Link href={localePath(locale,'/privacy')}>{fa?'حریم خصوصی':'Privacy'}</Link><Link href={localePath(locale,'/terms')}>{fa?'شرایط استفاده':'Terms'}</Link><PrivacyPreferencesButton locale={locale}/></nav></>;
 }
 type BodyBlock={heading?:string;content:string};
 function policyBody(body:string):BodyBlock[]{

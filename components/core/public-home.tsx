@@ -4,6 +4,7 @@ import type {Locale} from '@/lib/shared/i18n';
 import {publicLabels,localePath} from '@/lib/shared/i18n';
 import {usePublicSnapshot} from './public-data';
 import {DataSkeleton,ErrorState,Status,Panel} from './ui';
+import {Icon} from './icons';
 import {AboutDetails,ServicesSection,ContactSection} from '@/components/phase2/public-sections';
 import {WorkSection} from '@/components/phase3/public-work';
 import {EvidenceHero} from '@/components/phase3/public-hero';
@@ -28,7 +29,7 @@ export function PublicHome({locale}:{locale:Locale}){
  <div className="hero-kicker"><span className="hero-kicker-line" aria-hidden="true"/><span>{fa?'نمونه‌کارهای شخصی':'Personal portfolio'}</span>{profile?.professionalTitle&&<span className="hero-kicker-role">{profile.professionalTitle}</span>}</div>
  <h1 className="hero-title">{profile?.displayName??'Alisina Sarwari'}</h1>
  {profile?<p className="hero-introduction">{profile.heroIntroduction}</p>:<p className="hero-introduction" role="status">{t.profileEmpty}</p>}
- <div className="row hero-actions"><Link className="button primary hero-primary" href="#work">{fa?'مشاهده نمونه‌کارها':'Explore work'} <span aria-hidden="true">{fa?'←':'→'}</span></Link><Link className="button hero-secondary" href={profile?'#about':localePath(locale,'/book')}>{profile?t.about:fa?'برنامه‌ریزی مشاوره':'Plan a consultation'}</Link></div>
+ <div className="row hero-actions"><Link className="button primary hero-primary" href="#work">{fa?'مشاهده نمونه‌کارها':'Explore work'} <Icon name="arrow-right" className="directional-icon"/></Link><Link className="button hero-secondary" href={profile?'#about':localePath(locale,'/book')}><Icon name={profile?'profile':'calendar'}/>{profile?t.about:fa?'برنامه‌ریزی مشاوره':'Plan a consultation'}</Link></div>
  {profile&&profile.availability&&<span className="hero-availability"><span className={'hero-availability-dot '+profile.availability.status} aria-hidden="true"/>{profile.availability.label||availabilityLabels[profile.availability.status]}</span>}
  </>}
  </div><div className="hero-visual"><EvidenceHero locale={locale}>

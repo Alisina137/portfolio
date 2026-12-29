@@ -56,3 +56,5 @@
 @media(max-width:1040px){.message-detail-grid{grid-template-columns:1fr}}
 @media(max-width:580px){.contact-form-panel .form-grid,.message-filter{grid-template-columns:1fr}.contact-form-panel .button.primary{width:100%;justify-content:center}.message-list-row{gap:10px}.message-list-row .button{justify-self:start}.message-list-copy .row{gap:6px}.message-source-card,.message-compose-card,.message-history-card{padding:15px}.contact-verification-card{padding:20px}}
 @media(prefers-reduced-motion:reduce){.contact-form-panel .input,.contact-form-panel .textarea,.contact-form-panel .select,.message-list-row{transition:none}}
+.contact-mark>.contact-form-icon{inline-size:25px;block-size:25px}
+.contact-lock>.contact-lock-icon{inline-size:19px;block-size:19px}

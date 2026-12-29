@@ -28,7 +28,7 @@ export async function POST(request:Request,{params}:Context){
    return ok(await withTransaction(async tx=>{await requireFreshOwner(request,'communications.'+d.action+':'+d.id+':'+d.version,d.proof,tx);await reviewCommunication(tx,d,currentCommunication,applyContactCommunicationOutcome);return {completed:true};}));
   }
   if(p.length===1&&p[0]==='retention-review'){
-   const d=parse(z.object({id:z.uuid(),kind:z.enum(['consultation','contact','privacy_request']),version:z.number().int().nonnegative(),action:z.enum(['extend','purge']),days:z.number().int().min(1).max(365).optional(),reason:z.string().max(1000).optional(),proof}).strict(),body);
+   const d=parse(z.object({id:z.uuid(),kind:z.enum(['consultation','contact','privacy_request']),version:z.number().int().nonnegative(),action:z.enum(['extend','purge']),days:z.number().int().min(1).max(180).optional(),reason:z.string().max(1000).optional(),proof}).strict(),body);
    return ok(await withTransaction(async tx=>{await requireFreshOwner(request,retentionScope(d),d.proof,tx);return mutateRetention(tx,d,retentionHooks);}));
   }
   if(p.length===1&&p[0]==='privacy-close'){

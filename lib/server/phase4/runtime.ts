@@ -8,6 +8,8 @@ import {communicationStillCurrent,expireConsultations,purgeConsultation,lockBook
 import {contactCommunicationStillCurrent,applyContactCommunicationOutcome,purgeContact} from './contacts';
 import {communicationMode,drainCommunications,reviewCommunication,pruneScrubbedLocalMail,type CurrentCheck} from './communications';
 import {privacyCommunicationStillCurrent,purgeUnverified} from './retention';
+import {pruneAnalytics} from '../phase5/analytics';
+import {processQueuedExports} from '../phase5/exports';
 export const retentionHooks={purgeConsultation,purgeContact,lockBookingCapacity};
 export const currentCommunication:CurrentCheck=async(tx,input)=>input.purpose.startsWith('booking_')?communicationStillCurrent(tx,input):input.purpose.startsWith('contact_')?contactCommunicationStillCurrent(tx,input):privacyCommunicationStillCurrent(tx,input);
 export {applyContactCommunicationOutcome};
@@ -30,6 +32,7 @@ export async function runScheduledCommunication(slot:Date){
  if(!started)return {processed:0,duplicate:true};
  try{
   await withTransaction(async tx=>{await expireConsultations(tx);await purgeUnverified(tx,retentionHooks);});
+  await withTransaction(pruneAnalytics);await processQueuedExports();
   const processed=await drainCommunications({check:currentCommunication,hook:applyContactCommunicationOutcome});
   await getPool().query("UPDATE portfolio.communication_job_runs SET state='completed',finished_at=now(),processed=$3 WHERE slot=$1 AND lease_id=$2",[slot,lease,processed]);
   return {processed,duplicate:false};

@@ -30,4 +30,7 @@ jobs:
           node scripts/verify-phase3-a-integration.mjs
           node scripts/verify-phase4-b-integration.mjs
           node --conditions=react-server --import tsx scripts/verify-phase4-cross-role.mjs
+          node scripts/verify-phase5-a-integration.mjs
+          node scripts/verify-phase5-b-integration.mjs
+          node scripts/verify-phase5-c-integration.mjs
           npm run check:launch

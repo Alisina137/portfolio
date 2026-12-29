@@ -64,8 +64,8 @@
  border-color:color-mix(in srgb,var(--ctl) 80%,var(--line));border-radius:8px;
  box-shadow:inset 0 1px 2px color-mix(in srgb,var(--ink) 3%,transparent);font-size:.91rem
 }
-.admin-content .input:not(:disabled):focus-visible,.admin-content .select:not(:disabled):focus-visible,.admin-content .textarea:not(:disabled):focus-visible,.admin-entry .input:not(:disabled):focus-visible{border-color:var(--brand)}
-.admin-content .input[aria-invalid=true],.admin-content .textarea[aria-invalid=true],.admin-entry .input[aria-invalid=true]{border-color:var(--bad)}
+.admin-content .input:not(:disabled):focus-visible,.admin-content .textarea:not(:disabled):focus-visible,.admin-entry .input:not(:disabled):focus-visible{border-color:var(--brand)}
+.admin-content .input[aria-invalid=true],.admin-content .select[aria-invalid=true],.admin-content .textarea[aria-invalid=true],.admin-entry .input[aria-invalid=true]{border-color:var(--bad)}
 .admin-content .form-grid{grid-template-columns:repeat(2,minmax(0,410px));gap:12px 15px;align-items:start}
 .admin-content .select{max-inline-size:400px}
 .admin-content .field-description{font-size:.77rem;line-height:1.45}
@@ -197,6 +197,11 @@
  .dashboard-section-label .small{font-size:.72rem}
  .admin-entry .admin-entry-card{padding:17px}
 }
-@media(max-width:365px){.dashboard-metrics{grid-template-columns:1fr}.admin-breadcrumb{font-size:.76rem}.admin-account-trigger>svg{display:none}.admin-header .theme-select{max-width:86px;padding-inline:5px}.dashboard-section-label .small{display:none}}
+@media(max-width:365px){.dashboard-metrics{grid-template-columns:1fr}.admin-breadcrumb{font-size:.76rem}.admin-account-trigger>svg{display:none}.admin-header .theme-select{max-width:92px;padding-inline-start:6px;padding-inline-end:21px}.dashboard-section-label .small{display:none}}
 @media(max-height:730px) and (min-width:701px){.admin-workspace .admin-sidebar{gap:12px;padding-block-start:12px}.admin-sidebar .admin-nav-groups{gap:6px}.admin-nav-label{padding-block:3px}.admin-workspace .admin-sidebar .admin-navigation a{min-height:33px;padding-block:6px}.admin-sidebar-brand{padding-block-end:8px}.admin-entry-identity{padding:19px 23px;gap:8px}.admin-entry-motif{min-height:110px}.admin-entry-story p{font-size:1.5rem}}
 @media(prefers-reduced-motion:reduce){.dashboard-metric-action:hover>span{transform:none}}
+
+.admin-content nav[aria-label] a>.ui-icon{inline-size:16px;block-size:16px}
+.admin-navigation .ui-icon{inline-size:18px;block-size:18px}
+.admin-private-mark .ui-icon,.admin-entry-overline .ui-icon{inline-size:17px;block-size:17px}
+.admin-account-trigger>.ui-icon{inline-size:14px;block-size:14px}
