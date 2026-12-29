@@ -15,7 +15,7 @@ export function Brand({href,admin=false,mark}:{href:string;admin?:boolean;mark?:
 }
 export function PublicShell({locale,initialTheme,preferredTheme=false,children}:{locale:Locale;initialTheme:Theme;preferredTheme?:boolean;children:React.ReactNode}){
  const t=publicLabels[locale],menuId=useId(),view=useOptionalPublicSnapshot();const [theme,setTheme]=useState(initialTheme),[userTheme,setUserTheme]=useState(preferredTheme),[menu,setMenu]=useState(false);const buttonRef=useRef<HTMLButtonElement>(null);
- const appearance=websiteAppearance(view?.snapshot?.sections.appearance),nav=[{anchor:'about',name:t.about},{anchor:'services',name:locale==='fa'?'خدمات':'Services'},{anchor:'contact',name:locale==='fa'?'تماس':'Contact'}];
+ const appearance=websiteAppearance(view?.snapshot?.sections.appearance),nav=[{anchor:'work',name:locale==='fa'?'نمونه‌کارها':'Work'},{anchor:'about',name:t.about},{anchor:'services',name:locale==='fa'?'خدمات':'Services'},{anchor:'contact',name:locale==='fa'?'تماس':'Contact'}];
  useEffect(()=>{setMenu(false);},[locale]);
  useEffect(()=>{if(!userTheme&&view?.snapshot)setTheme(appearance.defaultTheme);},[userTheme,view?.snapshot,appearance.defaultTheme]);
  return <div className="public-chrome"><DocumentPreferences locale={locale} panel="public" theme={theme}/>

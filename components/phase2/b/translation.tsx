@@ -9,7 +9,7 @@ export function ReviewedSuggestion({field,label,source,target,from,max,disabled,
  const to=from==='en'?'fa':'en';
  async function begin(){const text=source.trim();if(!text)return;setError('');setMessage('');setCaptured(text);setHash(await digest(text));setSuggestion(target);setOpen(true)}
  async function localSuggestion(){setError('');setMessage('');setBusy(true);try{
-  const section=field.startsWith('cv.')?'cv':'contact',fieldPath=field.replace(/^(cv|contact)\./,'');
+  const section=field.startsWith('project.')?'project':field.startsWith('cv.')?'cv':'contact',fieldPath=field.replace(/^(cv|contact|project)\./,'');
   const result=await api<{sourceHash:string;field:string;from:'en'|'fa';proposedText:string}>('/api/admin/phase2-translation','POST',{section,field:fieldPath,from,source:captured,sourceHash:hash,limit:max});
   if(result.sourceHash!==hash||result.field!==fieldPath||result.from!==from||typeof result.proposedText!=='string'||!result.proposedText.trim()||result.proposedText.length>max)throw new Error('Invalid suggestion');
   setSuggestion(result.proposedText);setMessage('Local suggestion received. Review and edit it before applying.');

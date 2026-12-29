@@ -9,6 +9,7 @@ import {AppError} from '@/lib/server/http';
 import {storage} from '@/lib/server/editorial/storage';
 import {websiteAppearance,websiteSeo,websitePolicies,websiteImagePathSchema,type PolicyId} from '@/lib/shared/phase2/c';
 import {websiteImagePath} from './c';
+import {publicProjectSchema,projectSlugSchema} from '@/lib/shared/phase3/projects';
 
 type WebsiteSnapshotRow={locale:Locale;profile:unknown;sections:Record<string,unknown>};
 async function publishedRows():Promise<WebsiteSnapshotRow[]>{
@@ -76,13 +77,46 @@ export async function websiteMetadata(locale:Locale,target:PageTarget='home'):Pr
   };
  }catch{return fallback}
 }
+// Discover canonical case-study paths only from both current localized published
+// snapshots. A reserved slug, stale draft, or corrupt projection cannot be indexed.
+async function indexableCaseStudies():Promise<{id:string;en:string;fa:string}[]>{
+ const {rows}=await getPool().query<{project_id:string;locale:Locale;slug:string;projection:unknown}>(`
+ SELECT s.project_id,s.locale,s.slug,s.projection
+ FROM portfolio.project_public_snapshots s JOIN portfolio.project_records r ON r.id=s.project_id
+ WHERE r.state='published' AND r.published_revision_id IS NOT NULL AND s.projection IS NOT NULL
+ ORDER BY s.project_id,s.locale`);
+ const all=new Map<string,Partial<Record<Locale,string>>>();
+ for(const row of rows){
+  const parsed=publicProjectSchema.safeParse(row.projection);
+  if(!parsed.success||parsed.data.id!==row.project_id||parsed.data.slug!==row.slug||!projectSlugSchema.safeParse(row.slug).success)continue;
+  const item=all.get(row.project_id)??{};item[row.locale]=row.slug;all.set(row.project_id,item);
+ }
+ return [...all.entries()].flatMap(([id,slugs])=>slugs.en&&slugs.fa?[{id,en:slugs.en,fa:slugs.fa}]:[]);
+}
+const casePath=(locale:Locale,slug:string)=>'/'+locale+'/projects/'+encodeURIComponent(slug);
+export async function projectWebsiteMetadata(locale:Locale,slug:string,title:string,summary:string,cover?:{url:string;alt:string}|null):Promise<Metadata>{
+ const metadata:Metadata={title,description:summary,robots:{index:false,follow:false},openGraph:{type:'article',title,description:summary}};
+ try{
+  const rows=await publishedRows(),row=rows.find(v=>v.locale===locale);
+  const origin=verifiedWebsiteOrigin(),eligible=!!origin&&homeReady(rows);
+  const canonical=eligible?(await indexableCaseStudies()).find(p=>p[locale]===slug):null;
+  const index=!!canonical&&process.env.PORTFOLIO_INDEX_APPROVED==='true';
+  const image=cover&&/^\/api\/public\/media\/[0-9a-f-]{36}\/[0-9a-f]{64}(?:\/(?:480|960|1600))?$/i.test(cover.url)?cover:null;
+  return {...metadata,robots:{index,follow:index},icons:{icon:websiteAppearance(row?.sections.appearance).faviconPath??'/icon.svg'},
+    ...(origin&&canonical?{metadataBase:new URL(origin),alternates:{canonical:origin+casePath(locale,slug),languages:{en:origin+casePath('en',canonical.en),'fa-AF':origin+casePath('fa',canonical.fa)}},
+      openGraph:{type:'article',title,description:summary,url:origin+casePath(locale,slug),...(image?{images:[{url:origin+image.url,alt:image.alt}]}:{})}}:{})};
+ }catch{return metadata}
+}
 export async function websiteSitemap():Promise<MetadataRoute.Sitemap>{
  const origin=verifiedWebsiteOrigin();
  if(!origin||process.env.PORTFOLIO_INDEX_APPROVED!=='true')return [];
  try{
   const rows=await publishedRows();
   const targets:PageTarget[]=['home','privacy','terms','cv'];
-  return targets.filter(target=>targetEligible(rows,target)).flatMap(target=>(['en','fa'] as const).map(locale=>({url:origin+websiteTargetPath(locale,target),alternates:{languages:{en:origin+websiteTargetPath('en',target),'fa-AF':origin+websiteTargetPath('fa',target)}}})));
+  const base=targets.filter(target=>targetEligible(rows,target)).flatMap(target=>(['en','fa'] as const).map(locale=>({url:origin+websiteTargetPath(locale,target),alternates:{languages:{en:origin+websiteTargetPath('en',target),'fa-AF':origin+websiteTargetPath('fa',target)}}})));
+  if(!homeReady(rows))return base;
+  const cases=await indexableCaseStudies();
+  return [...base,...cases.flatMap(c=>(['en','fa'] as const).map(locale=>({url:origin+casePath(locale,c[locale]),alternates:{languages:{en:origin+casePath('en',c.en),'fa-AF':origin+casePath('fa',c.fa)}}})))];
  }catch{return []}
 }
 export async function websiteRobots():Promise<MetadataRoute.Robots>{

@@ -27,4 +27,5 @@ jobs:
           node scripts/verify-editorial-integration.mjs
           node --conditions=react-server --import tsx scripts/verify-section-foundation.mjs
           node scripts/verify-phase2-b-integration.mjs
+          node scripts/verify-phase3-a-integration.mjs
           npm run check:launch

@@ -1,0 +1,52 @@
+import {test,after} from 'node:test';
+import {createHash} from 'node:crypto';
+import {POST as translate} from '../app/api/admin/phase2-translation/route';
+import assert from 'node:assert/strict';
+import {createOTP} from '@better-auth/utils/otp';
+import {base32} from '@better-auth/utils/base32';
+import {getPool} from '../lib/server/db';
+import {issueActivation} from '../lib/server/auth/private-cli';
+import {POST as authEntry} from '../app/api/owner/[action]/route';
+import {POST as authAdmin} from '../app/api/admin/[action]/route';
+import {GET,POST,PATCH} from '../app/api/admin/projects/[[...path]]/route';
+import {readPublicProject} from '../lib/server/phase3/projects';
+import {blankProject,projectActionScope} from '../lib/shared/phase3/projects';
+const origin='http://localhost:3000',email='private-project-owner@test.invalid',password='Synthetic-Project-Owner-39!';
+const jar=new Map<string,string>();
+const request=(path:string,method='GET',body?:unknown,auth=true,from=origin)=>new Request(origin+path,{method,headers:{origin:from,...(auth?{cookie:Array.from(jar,([k,v])=>k+'='+v).join('; ')}:{}),'content-type':'application/json','user-agent':'Chrome/149.0 Linux'},body:body===undefined?undefined:JSON.stringify(body)});
+async function expect(res:Response,status:number){const body=await res.json();assert.equal(res.status,status,JSON.stringify(body));for(const cookie of res.headers.getSetCookie()){const [name,...rest]=cookie.split(';')[0].split('=');const value=rest.join('=');if(value)jar.set(name,value);else jar.delete(name)}return body.data;}
+const entry=(action:string,body:unknown,status=200)=>authEntry(request('/api/owner/'+action,'POST',body),{params:Promise.resolve({action})}).then(r=>expect(r,status));
+const admin=(action:string,body:unknown,status=200)=>authAdmin(request('/api/admin/'+action,'POST',body),{params:Promise.resolve({action})}).then(r=>expect(r,status));
+const call=(path:string[],method:'GET'|'POST'|'PATCH',body?:unknown,auth=true,from=origin)=>({GET,POST,PATCH}[method])(request('/api/admin/projects/'+path.join('/'),method,body,auth,from),{params:Promise.resolve({path})});
+after(()=>getPool().end());
+test('real owner activation and MFA enforce exact project publication/withdrawal, not a client flag',async()=>{
+ const realNow=Date.now,frozen=realNow();let advanced=0;Date.now=()=>frozen+advanced;
+ try{
+  const invitation=await issueActivation(email);
+  assert.equal((await call([],'GET',undefined,false)).status,401);
+  assert.equal((await call([],'POST',{content:blankProject()},false)).status,401);
+  await entry('exchange',{purpose:'invitation',token:new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')});
+  const setup=await entry('activation-password',{password,confirm:password});const otp=createOTP(base32.decode(setup.manualKey));const code=async(offset=0)=>otp.hotp(Math.floor(Date.now()/30000)+offset);
+  await entry('verify-factor',{code:await code(-1)});await entry('ack',{stored:true});await entry('sign-in',{email,password,remember:true});
+  assert.equal((await call([],'GET')).status,401);await entry('mfa',{code:await code()});
+  assert.equal((await call([],'POST',{content:blankProject()},true,'https://evil.invalid')).status,403);
+  const translation={section:'project',field:'overview',from:'en',source:'Synthetic translation source',sourceHash:createHash('sha256').update('Synthetic translation source').digest('hex'),limit:8000};
+  assert.equal((await translate(request('/api/admin/phase2-translation','POST',translation))).status,503,'manual fallback remains when Ollama is disabled in test');
+  assert.equal((await translate(request('/api/admin/phase2-translation','POST',{...translation,field:'privateEmail'}))).status,422,'only approved project fields allowed');
+  let s=await expect(await call([],'POST',{content:blankProject()}),201);
+  const text={en:'Actual synthetic content',fa:'محتوای آزمایشی'},content={...blankProject(),slug:'real-owner-test',platforms:['Web'],title:text,summary:text,overview:text,problem:text,role:text};
+  s=await expect(await call([s.id],'PATCH',{version:s.version,content}),200);assert.equal(await readPublicProject('en',content.slug),null);
+  const r=await expect(await call([s.id,'review'],'POST',{version:s.version,revisionId:s.draft.id}),200);
+  const body={version:s.version,revisionId:s.draft.id,receipt:r.receipt,reviewed:true,proof:'a'.repeat(43)};
+  assert.equal((await call([s.id,'publish'],'POST',body)).status,403);
+  advanced+=30000;const wrong=await admin('reauth',{scope:projectActionScope(s.id,'archive',s.draft.id,s.version),password,totp:await code()});
+  assert.equal((await call([s.id,'publish'],'POST',{...body,proof:wrong.proof})).status,403);
+  advanced+=30000;const good=await admin('reauth',{scope:projectActionScope(s.id,'publish',s.draft.id,s.version),password,totp:await code()});
+  s=(await expect(await call([s.id,'publish'],'POST',{...body,proof:good.proof}),200)).state;
+  assert.equal((await readPublicProject('fa',content.slug))?.project.title,text.fa);
+  advanced+=30000;const retire=await admin('reauth',{scope:projectActionScope(s.id,'archive',s.published.id,s.version),password,totp:await code()});
+  s=(await expect(await call([s.id,'archive'],'POST',{revisionId:s.published.id,version:s.version,confirmed:true,proof:retire.proof}),200)).state;
+  assert.equal(s.state,'archived');assert.equal(await readPublicProject('fa',content.slug),null);
+  await admin('logout',{});assert.equal((await call([s.id,'history'],'GET')).status,401);
+ }finally{Date.now=realNow}
+});
