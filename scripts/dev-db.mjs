@@ -7,7 +7,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import {windowsPostgresLifecycle} from './windows-dev-postgres.mjs';
 import pg from 'pg';
 import {migrateLocal} from './migrate.mjs';
-import {createLocalDatabaseSQL,upgradeLocalEncoding} from './dev-db-encoding.mjs';
+import {createLocalDatabaseSQL,upgradeLocalEncoding,prepareLocalSchema} from './dev-db-encoding.mjs';
 const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const base=path.join(ROOT,'.portfolio-dev');
 const exists=async p=>{try{await access(p);return true;}catch{return false;}};
@@ -56,6 +56,7 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
  const lifecycle=process.platform==='win32'?windowsPostgresLifecycle({dataDir,selectedPort}):cluster;
  let started=false;
  const dbName=kind==='test'?'portfolio_test':'portfolio_dev';
+ const prepareTarget=async name=>{const client=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,name)});await client.connect();try{await prepareLocalSchema({client,dbName:name})}finally{await client.end()}await migrateLocal({migrationURL:cstr('portfolio_migrator',secrets.migratorPassword,selectedPort,name),kind,encodingUpgradeTarget:name});};
  try{
   if(!(await exists(path.join(dataDir,'PG_VERSION'))))await cluster.initialise();
   try{await lifecycle.start();started=true;}catch(e){if(process.platform==='win32')throw e;throw new Error('Isolated PostgreSQL did not start: '+startupLog.split('\n').filter(line=>/FATAL|PANIC|ERROR|could not|permission denied/i.test(line)).join(' ' ).slice(0,800),{cause:e});}
@@ -69,7 +70,7 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
    if(!(await admin.query('SELECT 1 FROM pg_database WHERE datname=$1',[dbName])).rowCount)await admin.query(createLocalDatabaseSQL(dbName,legacyEncodingFixture?'WIN1252':'UTF8'));
    const encoding=(await admin.query('SELECT pg_encoding_to_char(encoding) AS encoding FROM pg_database WHERE datname=$1',[dbName])).rows[0]?.encoding;
    if(encoding!=='UTF8'&&!legacyEncodingFixture){
-    if(upgradeEncoding)await upgradeLocalEncoding({admin,directory,port:selectedPort,password:secrets.superPassword,dbName,kind});
+    if(upgradeEncoding)await upgradeLocalEncoding({admin,directory,port:selectedPort,password:secrets.superPassword,migratorPassword:secrets.migratorPassword,dbName,kind,prepareTarget});
     else throw new Error('Local database encoding is '+encoding+'. Stop the server and run npm run db:upgrade-utf8 to safely preserve and upgrade the Windows database. Do not delete .portfolio-dev.');
    }
    await admin.query('REVOKE ALL ON DATABASE '+dbName+' FROM PUBLIC');
@@ -90,7 +91,7 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
   const migrationURL=cstr('portfolio_migrator',secrets.migratorPassword,selectedPort,dbName);
   await migrateLocal({migrationURL,kind});
   const runtimeURL=cstr('portfolio_runtime',secrets.runtimePassword,selectedPort,dbName);
-  return {runtimeURL,migrationURL,directory,dataDir,backupPrivateKeyPath:privateKeyPath,port:selectedPort,...(legacyEncodingFixture?{upgradeEncodingForTest:async()=>{const a=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,'postgres')});await a.connect();try{return await upgradeLocalEncoding({admin:a,directory,port:selectedPort,password:secrets.superPassword,dbName,kind})}finally{await a.end()}}}:{}),stop:async()=>{if(started){await lifecycle.stop();started=false;}},
+  return {runtimeURL,migrationURL,directory,dataDir,backupPrivateKeyPath:privateKeyPath,port:selectedPort,...(legacyEncodingFixture?{upgradeEncodingForTest:async()=>{const a=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,'postgres')});await a.connect();try{return await upgradeLocalEncoding({admin:a,directory,port:selectedPort,password:secrets.superPassword,migratorPassword:secrets.migratorPassword,dbName,kind,prepareTarget})}finally{await a.end()}}}:{}),stop:async()=>{if(started){await lifecycle.stop();started=false;}},
    env:{PORTFOLIO_RUNTIME_ENV:kind,PORTFOLIO_HOSTED_DEV_APPROVED:'false',PORTFOLIO_MEDIA_MODE:'local',PORTFOLIO_NEON_DEV_STORAGE_APPROVED:'false',...(kind==='test'?{PORTFOLIO_OLLAMA_ENABLED:'false'}:{}),PORTFOLIO_DATABASE_URL:runtimeURL,PORTFOLIO_APP_ORIGIN:'http://localhost:'+webPort,PORTFOLIO_AUTH_SECRET:secrets.authSecret,PORTFOLIO_RELEASE_APPROVED:'false',PORTFOLIO_MAIL_MODE:'local',PORTFOLIO_MAIL_SINK_DIRECTORY:path.join(directory,'mail'),PORTFOLIO_DEV_MEDIA_DIRECTORY:path.join(directory,'media'),PORTFOLIO_BACKUP_DIRECTORY:backupDirectory,PORTFOLIO_BACKUP_PUBLIC_KEY:backupPublicKey}};
  }catch(e){if(started){try{await lifecycle.stop();}catch{}}throw e;}
 }

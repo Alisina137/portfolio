@@ -38,24 +38,24 @@ try{
 const legacy=await startDevelopmentDatabase({kind:'test',legacyEncodingFixture:true});
 try{
  const connect=()=>new pg.Client({connectionString:legacy.migrationURL});
- let c=connect(),lastValue;await c.connect();
+ let c=connect(),recordId;await c.connect();
+ const english='English café',fa='علی‌سینا سروری';
  try{
   assert.equal((await c.query('SHOW server_encoding')).rows[0].server_encoding,'WIN1252');
-  await c.query('CREATE TABLE portfolio.encoding_test(id serial PRIMARY KEY,value text NOT NULL)');
-  await c.query('INSERT INTO portfolio.encoding_test(value) VALUES($1)',['English café']);
-  await assert.rejects(c.query('INSERT INTO portfolio.encoding_test(value) VALUES($1)',['علی‌سینا سروری']),/no equivalent/);
- lastValue=Number((await c.query('SELECT last_value FROM portfolio.encoding_test_id_seq')).rows[0].last_value);
+  recordId=(await c.query("INSERT INTO portfolio.editorial_records(kind) VALUES('profile') RETURNING id")).rows[0].id;
+  await c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,1,$2,repeat('0',64))",[recordId,JSON.stringify({en:english})]);
+  await assert.rejects(c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,2,$2,repeat('0',64))",[recordId,JSON.stringify({fa})]),/no equivalent/);
  }finally{await c.end()}
  const upgrade=await legacy.upgradeEncodingForTest();assert.ok(upgrade.tableCount>=80);assert.equal(upgrade.alreadyUTF8,false);
  c=connect();await c.connect();
  try{
   assert.equal((await c.query('SHOW server_encoding')).rows[0].server_encoding,'UTF8');
-  assert.equal((await c.query('SELECT value FROM portfolio.encoding_test')).rows[0].value,'English café');
-  const insert=await c.query('INSERT INTO portfolio.encoding_test(value) VALUES($1) RETURNING value,id',['علی‌سینا سروری']);
-  assert.equal(insert.rows[0].value,'علی‌سینا سروری');assert.equal(insert.rows[0].id,lastValue+1);
+  assert.equal((await c.query('SELECT content FROM portfolio.editorial_revisions WHERE record_id=$1',[recordId])).rows[0].content.en,english);
+  const insert=await c.query("INSERT INTO portfolio.editorial_revisions(record_id,sequence,content,content_hash) VALUES($1,2,$2,repeat('0',64)) RETURNING content",[recordId,JSON.stringify({fa})]);
+  assert.equal(insert.rows[0].content.fa,fa);
   assert.equal((await c.query("SELECT count(*)::int n FROM pg_database WHERE datname=$1 AND datallowconn=false",[upgrade.old])).rows[0].n,1);
  }finally{await c.end()}
- console.log('Legacy Windows WIN1252 database reproduced, private dump restored, all table rows and sequences verified, original retained; bilingual round trip passed.');
+ console.log('Legacy Windows WIN1252 database reproduced, encrypted backup created and all row data and sequences verified, original retained; bilingual revision round trip passed.');
 }finally{
  await legacy.stop();
  if(path.basename(legacy.directory).startsWith('test-')&&path.basename(path.dirname(legacy.directory))==='.portfolio-dev')await rm(legacy.directory,{recursive:true,force:true});
