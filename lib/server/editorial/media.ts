@@ -17,7 +17,7 @@ export const mediaStageSchema=z.object({kind:z.enum(['portrait','brand']),label:
 type Stage=z.input<typeof mediaStageSchema>;
 export const mediaMetadataSchema=z.object({version:z.number().int().positive(),label:z.string().trim().min(1).max(140),labelFa:z.string().trim().max(140),classification:z.enum(['portrait_photo','concept_illustration','reviewed_still']),altEn:z.string().trim().max(300),altFa:z.string().trim().max(300),captionEn:z.string().trim().max(600),captionFa:z.string().trim().max(600),rights:z.string().trim().min(1).max(300),rightsConfirmed:z.literal(true)}).strict().refine(v=>Boolean(v.altEn)===Boolean(v.altFa)&&Boolean(v.captionEn)===Boolean(v.captionFa),{message:'Supply both language equivalents or leave both empty.'});
 type AssetRow={id:string;kind:AssetDetails['kind'];label:string;label_fa:string;classification:AssetDetails['classification'];alt_en:string;alt_fa:string;caption_en:string;caption_fa:string;rights:string;state:AssetDetails['state'];content_hash:string|null;byte_size:string|null;width:number|null;height:number|null;variants:Record<Variant,{size:number;hash:string}>|null;version:number;created_at:Date;reference_count:string};
-const assetSelect=`SELECT a.*, (SELECT count(*) FROM portfolio.editorial_asset_references r WHERE r.asset_id=a.id)::text AS reference_count FROM portfolio.editorial_assets a`;
+const assetSelect=`SELECT a.*, ((SELECT count(*) FROM portfolio.editorial_asset_references r WHERE r.asset_id=a.id)+(SELECT count(*) FROM portfolio.section_asset_references r WHERE r.asset_id=a.id))::text AS reference_count FROM portfolio.editorial_assets a`;
 const uuid=(x:string)=>z.uuid().safeParse(x).success;
 const known=(x:string):x is Variant=>(variants as readonly string[]).includes(x);
 const notFound=()=>new AppError('NOT_FOUND','media.notFound');
@@ -26,7 +26,7 @@ function assetDto(a:AssetRow):AssetDetails{return {id:a.id,label:a.label,labelFa
 function key(id:string,hash:string,variant:Variant){return runtimeEnvironment()+'/'+id+'/'+hash+'/'+variant+'.webp'}
 export function publicAssetPath(id:string,hash:string,variant?:Exclude<Variant,'full'>){return '/api/public/media/'+id+'/'+hash+(variant?'/'+variant:'')}
 export async function assetsList():Promise<AssetDetails[]>{await checkDatabase();return (await getPool().query<AssetRow>(assetSelect+' ORDER BY created_at DESC LIMIT 200')).rows.map(assetDto)}
-export async function assetDetails(id:string):Promise<AssetDetails>{if(!uuid(id))throw notFound();await checkDatabase();const a=(await getPool().query<AssetRow>(assetSelect+' WHERE a.id=$1',[id])).rows[0];if(!a)throw notFound();const refs=(await getPool().query<{recordId:string;revisionId:string;sequence:number;published:boolean;draft:boolean}>(`SELECT rev.record_id AS "recordId",rev.id AS "revisionId",rev.sequence,(rec.published_revision_id=rev.id) IS TRUE AS published,(rec.draft_revision_id=rev.id) IS TRUE AS draft FROM portfolio.editorial_asset_references ref JOIN portfolio.editorial_revisions rev ON rev.id=ref.revision_id JOIN portfolio.editorial_records rec ON rec.id=rev.record_id WHERE ref.asset_id=$1 ORDER BY rev.sequence DESC LIMIT 200`,[id])).rows;return {...assetDto(a),references:refs}}
+export async function assetDetails(id:string):Promise<AssetDetails>{if(!uuid(id))throw notFound();await checkDatabase();const a=(await getPool().query<AssetRow>(assetSelect+' WHERE a.id=$1',[id])).rows[0];if(!a)throw notFound();const refs=(await getPool().query<NonNullable<AssetDetails['references']>[number]>(`SELECT * FROM (SELECT rev.record_id AS "recordId",rev.id AS "revisionId",rev.sequence,(rec.published_revision_id=rev.id) IS TRUE AS published,(rec.draft_revision_id=rev.id) IS TRUE AS draft,NULL::text AS "sectionKind" FROM portfolio.editorial_asset_references ref JOIN portfolio.editorial_revisions rev ON rev.id=ref.revision_id JOIN portfolio.editorial_records rec ON rec.id=rev.record_id WHERE ref.asset_id=$1 UNION SELECT rev.record_id,rev.id,rev.sequence,(rec.published_revision_id=rev.id) IS TRUE,(rec.draft_revision_id=rev.id) IS TRUE,rec.kind FROM portfolio.section_asset_references ref JOIN portfolio.section_revisions rev ON rev.id=ref.revision_id JOIN portfolio.section_records rec ON rec.id=rev.record_id WHERE ref.asset_id=$1) refs ORDER BY sequence DESC LIMIT 200`,[id])).rows;return {...assetDto(a),references:refs}}
 export async function stageMedia(input:Stage):Promise<AssetDetails>{
  await checkDatabase();
  const parsed=mediaStageSchema.safeParse(input);if(!parsed.success)throw new AppError('INVALID_INPUT','media.metadataInvalid');
@@ -124,16 +124,17 @@ export async function publishedImage(id:string,hash:string,variant='full'){
  if(!uuid(id)||!/^[0-9a-f]{64}$/.test(hash)||!known(variant))throw notFound();await checkDatabase();
  // Exact hash must be referenced by the currently published editorial revision. Historical/private revisions do not authorize a read.
  const a=(await getPool().query<AssetRow>(`SELECT a.* FROM portfolio.editorial_assets a
- JOIN portfolio.editorial_asset_references ref ON ref.asset_id=a.id
- JOIN portfolio.editorial_records rec ON rec.published_revision_id=ref.revision_id
- WHERE a.id=$1 AND a.content_hash=$2 AND a.state='validated' AND ref.role='portrait' AND rec.state='published'`,[id,hash])).rows[0];
+ WHERE a.id=$1 AND a.content_hash=$2 AND a.state='validated' AND (
+ EXISTS(SELECT 1 FROM portfolio.editorial_asset_references ref JOIN portfolio.editorial_records rec ON rec.published_revision_id=ref.revision_id WHERE ref.asset_id=a.id AND ref.role='portrait' AND rec.state='published')
+ OR EXISTS(SELECT 1 FROM portfolio.section_public_media_paths path JOIN portfolio.section_records rec ON rec.kind=path.kind JOIN portfolio.section_public_snapshots snap ON snap.kind=path.kind AND snap.locale=path.locale WHERE path.asset_id=a.id AND path.path=$3 AND rec.state='published' AND rec.published_revision_id IS NOT NULL AND snap.projection IS NOT NULL))
+ `,[id,hash,publicAssetPath(id,hash,variant==='full'?undefined:variant)])).rows[0];
  if(!a)throw notFound();return verifiedBytes(a,variant);
 }
 export async function retireMedia(tx:PoolClient,id:string,version:number){
  if(!uuid(id))throw notFound();
  const a=(await tx.query<AssetRow>('SELECT * FROM portfolio.editorial_assets WHERE id=$1 FOR UPDATE',[id])).rows[0];
  if(!a)throw notFound();if(a.version!==version||a.state==='retired')throw new AppError('CONFLICT','media.changed');
- const refs=(await tx.query('SELECT count(*)::int n FROM portfolio.editorial_asset_references WHERE asset_id=$1',[id])).rows[0].n;
+ const refs=(await tx.query('SELECT ((SELECT count(*) FROM portfolio.editorial_asset_references WHERE asset_id=$1)+(SELECT count(*) FROM portfolio.section_asset_references WHERE asset_id=$1))::int n',[id])).rows[0].n;
  if(refs>0)throw new AppError('CONFLICT','media.assetReferenced');
  // Retire availability only. Do not delete immutable objects without reference/backup cleanup review.
  await tx.query("UPDATE portfolio.editorial_assets SET state='retired',version=version+1 WHERE id=$1",[id]);

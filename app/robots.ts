@@ -1,3 +1,4 @@
 import type {MetadataRoute} from 'next';
-// Code 7 and explicit indexing review are separate future gates; never index Phase 1.
-export default function robots():MetadataRoute.Robots{return {rules:{userAgent:'*',disallow:'/'}};}
+import {websiteRobots} from '@/lib/server/phase2/website-public';
+export const dynamic='force-dynamic';
+export default async function robots():Promise<MetadataRoute.Robots>{return websiteRobots();}

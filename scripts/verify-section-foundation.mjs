@@ -1,0 +1,42 @@
+// Separate disposable database: these contract fixtures never share a domain test database.
+import assert from 'node:assert/strict';
+import {rm} from 'node:fs/promises';
+import {startDevelopmentDatabase} from './dev-db.mjs';
+import {z} from 'zod';
+const db=await startDevelopmentDatabase({kind:'test',webPort:3197});
+Object.assign(process.env,db.env);
+let pool;
+try{
+ const {getPool}=await import('../lib/server/db.ts');pool=getPool();
+ const {AppError}=await import('../lib/server/http.ts');
+ const {readSection,saveSection,reviewSection,publishSection,archiveSection,restoreSection,sectionHistory}=await import('../lib/server/phase2/sections.ts');
+ const {sectionActionScope}=await import('../lib/shared/phase2/sections.ts');
+ const def={kind:'layout',schema:z.object({en:z.string().max(100),fa:z.string().max(100)}).strict(),publicSchema:z.object({label:z.string().min(1)}).strict(),blank:()=>({en:'',fa:''}),validate:d=>!d.en||!d.fa?{'fa':'Required bilingual content'}:{},project:(d,l)=>({label:d[l]})};
+ const proof='x'.repeat(43),scope='synthetic-scoped-session',bad=(code)=>e=>e instanceof AppError&&e.code===code;
+ let state=await readSection(def);assert.equal(state.version,0);assert.equal(state.draft,null);
+ state=await saveSection(def,{version:0,content:{en:'Working only',fa:''}});assert.equal(state.version,1);
+ const first=state.draft.id;let review=await reviewSection(def,{version:state.version,revisionId:first},scope);assert.equal(review.receipt,'');assert.ok(review.issues.fa);
+ await assert.rejects(saveSection(def,{version:0,content:{en:'stale',fa:'stale'}}),bad('CONFLICT'));
+ await assert.rejects(pool.query("UPDATE portfolio.section_revisions SET content='{}'"),{code:'42501'});
+ assert.equal((await pool.query('SELECT count(*)::int n FROM portfolio.section_public_snapshots')).rows[0].n,0);
+ state=await saveSection(def,{version:state.version,content:{en:'Reviewed English',fa:'متن بازبینی‌شده'}});
+ const publishRevision=state.draft.id,publishVersion=state.version;
+ review=await reviewSection(def,{version:publishVersion,revisionId:publishRevision},scope);
+ const input={version:publishVersion,revisionId:publishRevision,receipt:review.receipt,proof,reviewed:true};
+ await assert.rejects(publishSection(def,input,'wrong-session',async()=>{}),bad('CONFLICT'));
+ await assert.rejects(publishSection(def,input,scope,async()=>{throw new AppError('FORBIDDEN','security.freshProofRequired')}),bad('FORBIDDEN'));
+ const result=await publishSection(def,input,scope,async(_,action,token)=>{assert.equal(action,sectionActionScope('layout','publish',publishRevision,publishVersion));assert.equal(token,proof)});
+ state=result.state;assert.equal(state.published.id,publishRevision);
+ let snapshots=(await pool.query("SELECT locale,projection,generation FROM portfolio.section_public_snapshots WHERE kind='layout' ORDER BY locale")).rows;
+ assert.equal(snapshots.length,2);assert.equal(snapshots[0].generation,snapshots[1].generation);assert.equal(snapshots[0].projection.label,'Reviewed English');assert.equal(snapshots[1].projection.label,'متن بازبینی‌شده');
+ await assert.rejects(publishSection(def,input,scope,async()=>{}),bad('CONFLICT'));
+ state=await saveSection(def,{version:state.version,content:{en:'Not published',fa:'منتشر نشده'}});
+ assert.equal((await pool.query("SELECT projection FROM portfolio.section_public_snapshots WHERE kind='layout' AND locale='en'")).rows[0].projection.label,'Reviewed English');
+ state=await restoreSection(def,{version:state.version,revisionId:first,proof,confirmed:true},async(_,action)=>assert.equal(action,sectionActionScope('layout','restore',first,state.version)));
+ assert.equal(state.draft.restoredFrom,first);assert.equal(state.published.id,publishRevision);
+ const archived=await archiveSection(def,{version:state.version,revisionId:publishRevision,proof,confirmed:true},async(_,action)=>assert.equal(action,sectionActionScope('layout','archive',publishRevision,state.version)));
+ assert.equal(archived.state.published,null);assert.equal(archived.state.state,'archived');
+ assert.ok((await pool.query("SELECT projection FROM portfolio.section_public_snapshots WHERE kind='layout'")).rows.every(r=>r.projection===null));
+ assert.ok((await sectionHistory(def)).length>=4);
+ console.log('Section lifecycle contract passed: immutable draft revisions, bilingual review, stale/concurrent denial, exact session receipt and proof, atomic publication, inactive draft isolation, archive and historical restore.');
+}finally{await pool?.end();await db.stop();if(db.directory.split(/[\\/]/).at(-1)?.startsWith('test-'))await rm(db.directory,{recursive:true,force:true});}

@@ -168,3 +168,5 @@ dialog.core-dialog::backdrop{background:rgba(10,25,45,.55)}
 }
 @media(max-width:370px){.brandname{display:none}.site-actions{gap:4px}.hero-panel{padding:18px}.button.compact{padding-inline:7px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.001ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;scroll-behavior:auto!important}.skeleton::after{display:none}}
+
+.brandmark-image{background:var(--paper);border:1px solid var(--line);overflow:hidden}.brandmark-image img{width:100%;height:100%;object-fit:contain}.section [id]{scroll-margin-top:76px}

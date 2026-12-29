@@ -1,6 +1,6 @@
 # Alisina Sarwari — portfolio rebuild
 
-A bilingual (English/Dari), private-owner-managed Next.js portfolio. Phase 1 is a development-only foundation: protected owner access, bilingual profile drafts and publication, private media and operational status. It is not a production release. Existing v1 source is retained under `legacy-v1/`; old content is not imported.
+A bilingual (English/Dari), private-owner-managed Next.js portfolio. Phases 1–2 are development-only: protected owner access, bilingual profile/skills/experience/services/CV/contact, private media, website layout/branding/SEO/policies, and operational status. It is not a production release. Existing v1 source is retained under `legacy-v1/`; old content is not imported.
 
 ## Run locally
 
@@ -8,7 +8,7 @@ A bilingual (English/Dari), private-owner-managed Next.js portfolio. Phase 1 is 
 2. Run `npm ci` once.
 3. Run `npm run dev`. Public website: http://localhost:3000/en; admin: http://localhost:3000/admin.
 
-The development launcher creates an isolated PostgreSQL database, applies migrations and starts the application. It stores generated development-only credentials and private media under ignored `.portfolio-dev/`. The database starts empty intentionally. For the development owner's initial private activation, stop the running local server first, run `npm run owner:local -- activate`, follow the private terminal prompts, and restart `npm run dev`. The link is written to a private file; never share the link, password, authenticator secret or recovery codes. See [owner security](docs/PHASE1-B-OWNER-SECURITY.md).
+The development launcher creates an isolated PostgreSQL database, applies migrations and starts the application. It stores generated development-only credentials and private media under ignored `.portfolio-dev/`. A newly created database starts empty intentionally. Existing local data is preserved by additive migrations. For the development owner's initial private activation, stop the running local server first, run `npm run owner:local -- activate`, follow the private terminal prompts, and restart `npm run dev`. The link is written to a private file; never share the link, password, authenticator secret or recovery codes. See [owner security](docs/PHASE1-B-OWNER-SECURITY.md).
 
 To preview a built local application, `npm run build` then `npm run start`.
 
@@ -29,3 +29,4 @@ Browser acceptance runs on a built local app with a dedicated Chromium runtime. 
 - [Owner security and recovery](docs/PHASE1-B-OWNER-SECURITY.md)
 - [Editorial and private media](docs/PHASE1-C-EDITORIAL.md)
 - [Integration and guarded hosted development](docs/PHASE1-D-INTEGRATION.md)
+- [Phase 2 integrated editorial portfolio](docs/PHASE2-D-INTEGRATION.md)

@@ -1,0 +1,80 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
+import {randomUUID} from 'node:crypto';
+import {createOTP} from '@better-auth/utils/otp';
+import {base32} from '@better-auth/utils/base32';
+import {getPool} from '../lib/server/db';
+import {issueActivation} from '../lib/server/auth/private-cli';
+import {POST as authEntry} from '../app/api/owner/[action]/route';
+import {POST as authAdmin} from '../app/api/admin/[action]/route';
+import {GET as cvGET,POST as cvPOST} from '../app/api/admin/cv/[...path]/route';
+import {GET as publicCV} from '../app/api/public/cv/route';
+import {GET as localizedCV} from '../app/[locale]/cv/route';
+import {handleSection} from '../lib/server/phase2/route-handler';
+import {fail} from '../lib/server/http';
+import {cvDefinition,contactDefinition} from '../lib/server/phase2/b';
+import {blankCv,blankContact} from '../lib/shared/phase2/b';
+import {sectionActionScope} from '../lib/shared/phase2/sections';
+const origin='http://localhost:3000',email='private-owner@test.invalid',password='Synthetic-CV-Owner-38!';
+const jar=new Map<string,string>();
+const request=(path:string,method='GET',body?:unknown,auth=true,from=origin,raw?:{data:Buffer;headers:Record<string,string>})=>new Request(origin+path,{method,headers:{origin:from,...(auth?{cookie:Array.from(jar,([k,v])=>k+'='+v).join('; ')}:{}),'content-type':'application/json','user-agent':'Chrome/149.0 Linux',...raw?.headers},...(raw?{body:new Uint8Array(raw.data)}:body===undefined?{}:{body:JSON.stringify(body)})});
+async function expect(res:Response,status:number){const body=await res.json();assert.equal(res.status,status,JSON.stringify(body));for(const cookie of res.headers.getSetCookie()){const [name,...rest]=cookie.split(';')[0].split('=');const value=rest.join('=');if(value)jar.set(name,value);else jar.delete(name)}return body.data;}
+const entry=(action:string,body:unknown,status=200)=>authEntry(request('/api/owner/'+action,'POST',body),{params:Promise.resolve({action})}).then(r=>expect(r,status));
+const admin=(action:string,body:unknown,status=200)=>authAdmin(request('/api/admin/'+action,'POST',body),{params:Promise.resolve({action})}).then(r=>expect(r,status));
+const ctx=(path:string[])=>({params:Promise.resolve({path})});
+const pdf=async()=>{const doc=await PDFDocument.create();doc.addPage();return Buffer.from(await doc.save({useObjectStreams:false}))};
+async function section(kind:'cv'|'contact',method:string,action?:string,body?:unknown,auth=true,from=origin){
+ const req=request('/api/admin/sections/'+kind+(action?'/'+action:''),method,body,auth,from);
+ try{return kind==='cv'?await handleSection(cvDefinition,req,action):await handleSection(contactDefinition,req,action)}catch(e){return fail(e)}
+}
+after(()=>getPool().end());
+test('real activation, MFA and direct-handler proof enforcement for CV and public contact',async()=>{
+ const realNow=Date.now,frozen=realNow();let advanced=0;Date.now=()=>frozen+advanced;
+ try{
+  const invitation=await issueActivation(email);const bytes=await pdf();
+  const upload=(auth=true,from=origin,data=bytes)=>cvPOST(request('/api/admin/cv/upload','POST',undefined,auth,from,{data,headers:{'content-type':'application/pdf','x-file-name':'synthetic.pdf'}}),ctx(['upload']));
+  assert.equal((await cvGET(request('/api/admin/cv/list','GET',undefined,false),ctx(['list']))).status,401);
+  assert.equal((await upload(false)).status,401);
+  assert.equal((await section('cv','GET',undefined,undefined,false)).status,401);
+  await entry('exchange',{purpose:'invitation',token:new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')});
+  const setup=await entry('activation-password',{password,confirm:password});const otp=createOTP(base32.decode(setup.manualKey));
+  const code=async(offset=0)=>otp.hotp(Math.floor(Date.now()/30000)+offset);
+  await entry('verify-factor',{code:await code(-1)});await entry('ack',{stored:true});await entry('sign-in',{email,password,remember:true});
+  assert.equal((await upload()).status,401);await entry('mfa',{code:await code()});
+  assert.equal((await upload(true,'https://evil.invalid')).status,403);
+  assert.equal((await upload(true,origin,Buffer.from('not pdf'))).status,415);
+  const file=await expect(await upload(),201);
+  const ticket=await expect(await cvGET(request('/api/admin/cv/'+file.id+'/ticket'),ctx([file.id,'ticket'])),200);
+  assert.equal((await cvGET(request(ticket.previewPath,'GET',undefined,false),ctx([file.id,'preview']))).status,401);
+  assert.equal((await cvGET(request('/api/admin/cv/'+file.id+'/preview'),ctx([file.id,'preview']))).status,410);
+  const preview=await cvGET(request(ticket.previewPath),ctx([file.id,'preview']));assert.equal(preview.status,200);assert.deepEqual(Buffer.from(await preview.arrayBuffer()),bytes);
+  const draft={...blankCv(),primaryId:file.id,primaryLanguage:'en',rightsReviewed:true};
+  assert.equal((await section('cv','PATCH',undefined,{version:0,content:draft},true,'https://evil.invalid')).status,403);
+  let s=await expect(await section('cv','PATCH',undefined,{version:0,content:draft}),200);
+  assert.equal((await publicCV(request('/api/public/cv?locale=en','GET',undefined,false))).status,404);
+  const review=await expect(await section('cv','POST','review',{version:s.version,revisionId:s.draft.id}),200);
+  const body={version:s.version,revisionId:s.draft.id,receipt:review.receipt,reviewed:true,proof:'a'.repeat(43)};
+  assert.equal((await section('cv','POST','publish',body)).status,403);
+  advanced+=30000;const wrong=await admin('reauth',{scope:sectionActionScope('cv','archive',s.draft.id,s.version),password,totp:await code()});
+  assert.equal((await section('cv','POST','publish',{...body,proof:wrong.proof})).status,403);
+  advanced+=30000;const good=await admin('reauth',{scope:sectionActionScope('cv','publish',s.draft.id,s.version),password,totp:await code()});
+  s=(await expect(await section('cv','POST','publish',{...body,proof:good.proof}),200)).state;
+  const actual=await localizedCV(request('/fa/cv?v='+file.hash,'GET',undefined,false),{params:Promise.resolve({locale:'fa'})});assert.equal(actual.status,200);assert.deepEqual(Buffer.from(await actual.arrayBuffer()),bytes);
+  const downloaded=await publicCV(request('/api/public/cv?locale=en&v='+file.hash+'&download=1','GET',undefined,false));assert.equal(downloaded.status,200);assert.match(downloaded.headers.get('content-disposition')??'',/attachment/);
+  advanced+=30000;const archive=await admin('reauth',{scope:sectionActionScope('cv','archive',s.published.id,s.version),password,totp:await code()});
+  await expect(await section('cv','POST','archive',{revisionId:s.published.id,version:s.version,confirmed:true,proof:archive.proof}),200);
+  assert.equal((await publicCV(request('/api/public/cv?locale=en&v='+file.hash,'GET',undefined,false))).status,404);
+  const absent=await localizedCV(request('/en/cv','GET',undefined,false),{params:Promise.resolve({locale:'en'})});assert.equal(absent.status,404);assert.match(await absent.text(),/Return to About/);
+  const contact=blankContact();contact.heading={en:'Contact',fa:'تماس'};contact.channels=[{id:randomUUID(),kind:'email',label:{en:'Private owner',fa:'مالک خصوصی'},address:email,visible:true,reviewed:true}];
+  let c=await expect(await section('contact','PATCH',undefined,{version:0,content:contact}),200);
+  const rejected=await expect(await section('contact','POST','review',{version:c.version,revisionId:c.draft.id}),200);
+  assert.ok(Object.values(rejected.issues).some(v=>String(v).includes('private login identity')));assert.equal(rejected.receipt,'');
+  contact.channels[0].address='public-synthetic@test.invalid';c=await expect(await section('contact','PATCH',undefined,{version:c.version,content:contact}),200);
+  const cr=await expect(await section('contact','POST','review',{version:c.version,revisionId:c.draft.id}),200);
+  advanced+=30000;const cp=await admin('reauth',{scope:sectionActionScope('contact','publish',c.draft.id,c.version),password,totp:await code()});
+  await expect(await section('contact','POST','publish',{version:c.version,revisionId:c.draft.id,receipt:cr.receipt,reviewed:true,proof:cp.proof}),200);
+  const rows=(await getPool().query("SELECT projection FROM portfolio.section_public_snapshots WHERE kind='contact'")).rows;assert.ok(rows.length===2&&!JSON.stringify(rows).includes(email)&&JSON.stringify(rows).includes('public-synthetic@test.invalid'));
+  await admin('logout',{});assert.equal((await cvGET(request(ticket.previewPath),ctx([file.id,'preview']))).status,401);
+ }finally{Date.now=realNow}
+});

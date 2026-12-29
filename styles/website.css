@@ -1,0 +1,18 @@
+.website-ordered-list{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;gap:0}
+.website-order-row{padding:12px 14px;border-bottom:1px solid var(--line);min-block-size:58px}
+.website-order-row:last-child{border-bottom:0}
+.website-order-row label{cursor:pointer}
+.website-layout-preview{list-style-position:inside;padding-inline-start:0;margin:0}
+.website-brand-preview,.website-brand-mini{border:1px solid var(--line);background:var(--bg);border-radius:var(--radius);object-fit:contain;aspect-ratio:1;max-inline-size:100%;inline-size:84px}
+.website-brand-mini{inline-size:36px}
+.website-theme-preview{max-inline-size:650px;margin-inline:0}
+.website-social-image{inline-size:min(100%,540px);aspect-ratio:16/9;object-fit:contain;border-radius:var(--radius);background:var(--bg)}
+.website-search-title{color:var(--brand);font-size:1.05rem;overflow-wrap:anywhere}
+.website-policy-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}
+.website-review-list{margin:0;padding-inline-start:1.2rem;display:grid;gap:5px}
+.website-policy-article{max-inline-size:900px;margin-inline:auto;inline-size:100%}
+.website-policy-body h2{margin-block-start:18px}
+.website-policy-body p{white-space:pre-wrap;overflow-wrap:anywhere}
+.website-policy-footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.website-policy-footer a,.website-policy-footer button{min-block-size:36px}
+@media(max-width:600px){.website-order-row{padding:10px;min-block-size:50px}.website-policy-footer{gap:6px 12px}}

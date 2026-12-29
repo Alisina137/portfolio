@@ -6,16 +6,17 @@ import type {Theme} from '@/lib/shared/i18n';
 import {Brand,MenuIcon} from './public-shell';
 import {DocumentPreferences,ThemeControl} from './preferences';
 import {Button} from './ui';
-type Icon='dashboard'|'content'|'operations'|'settings'|'site'|'logout';
+type Icon='dashboard'|'content'|'website'|'operations'|'settings'|'site'|'logout';
 const links:Array<{href:string;label:string;icon:Icon}>=[
  {href:'/admin',label:'Dashboard',icon:'dashboard'},
  {href:'/admin/content',label:'Content',icon:'content'},
+ {href:'/admin/website',label:'Website',icon:'website'},
  {href:'/admin/operations',label:'Operations',icon:'operations'},
  {href:'/admin/settings',label:'Settings',icon:'settings'}
 ];
 function NavIcon({type}:{type:Icon}){
  let shape:React.ReactNode;
- switch(type){case 'dashboard':shape=<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>;break;case 'content':shape=<><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h4M9 12h7M9 16h7"/></>;break;case 'operations':shape=<><path d="M3 12h4l3-6 4 12 3-6h4"/><rect x="2" y="3" width="20" height="18" rx="3"/></>;break;case 'settings':shape=<><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l3 3m8 8 3 3M19 5l-3 3m-8 8-3 3"/></>;break;case 'site':shape=<><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 5 3 13 0 18M12 3c-3 5-3 13 0 18"/></>;break;default:shape=<><path d="M10 3H4v18h6M10 12h11m-4-4 4 4-4 4"/></>;}
+ switch(type){case 'dashboard':shape=<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>;break;case 'content':shape=<><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h4M9 12h7M9 16h7"/></>;break;case 'website':shape=<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.1M10 6.5h.1M7 13h10M7 16h6"/></>;break;case 'operations':shape=<><path d="M3 12h4l3-6 4 12 3-6h4"/><rect x="2" y="3" width="20" height="18" rx="3"/></>;break;case 'settings':shape=<><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l3 3m8 8 3 3M19 5l-3 3m-8 8-3 3"/></>;break;case 'site':shape=<><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 5 3 13 0 18M12 3c-3 5-3 13 0 18"/></>;break;default:shape=<><path d="M10 3H4v18h6M10 12h11m-4-4 4 4-4 4"/></>;}
  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shape}</svg>;
 }
 export function AdminShell({initialTheme,ownerName,ownerAvatarPath,children}:{initialTheme:Theme;ownerName?:string;ownerAvatarPath?:string|null;children:React.ReactNode}){
