@@ -1,12 +1,14 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
+import {checkDevelopmentRuntime} from './dev-runtime-check.mjs';
 import {startConfiguredDevelopment} from './hosted-dev.mjs';
 const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const mode=process.argv.includes('--production-preview')?'start':'dev';
 const port=Number(process.env.PORT??3000);
 if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid Next.js port.');
 if(process.env.PORTFOLIO_RUNTIME_ENV==='production')throw new Error('The local development launcher cannot run against production.');
+checkDevelopmentRuntime();
 const db=await startConfiguredDevelopment({webPort:port});
 console.log(db.hosted?'[portfolio] approved separate hosted development database ready; preview http://localhost:'+port:'[portfolio] isolated PostgreSQL ready on 127.0.0.1:'+db.port+'; preview http://localhost:'+port);
 const env={...process.env,...db.env,PORT:String(port)};
@@ -27,7 +29,7 @@ async function finish(code=0){
  if(finishing)return;finishing=true;
  // Wait for both children before closing the database, including Windows Ctrl+C.
  await Promise.all([stopChild(child),stopChild(worker)]);
- await db.stop();process.exitCode=code;
+ try{await db.stop();process.exitCode=code;}catch(error){console.error('[portfolio] Graceful local database shutdown failed:',error.message);process.exitCode=1;}
 }
 for(const sig of ['SIGINT','SIGTERM'])process.once(sig,()=>void finish(0));
 child.once('error',()=>void finish(1));child.once('exit',code=>void finish(code??0));

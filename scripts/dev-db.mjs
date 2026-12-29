@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,generateKeyPairSync,createPublicKey} from 'node:crypto';
 import net from 'node:net';
 import EmbeddedPostgres from 'embedded-postgres';
+import {windowsPostgresLifecycle} from './windows-dev-postgres.mjs';
 import pg from 'pg';
 import {migrateLocal} from './migrate.mjs';
 const ROOT=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -49,11 +50,12 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
  if(await exists(privateKeyPath)&&createPublicKey(await readFile(privateKeyPath,'utf8')).export({type:'spki',format:'pem'}).toString().trim()!==parsedBackupKey.export({type:'spki',format:'pem'}).toString().trim())throw new Error('Backup key mismatch. Preserve the original archive and key; do not regenerate.');
  let startupLog='';
  const cluster=new EmbeddedPostgres({databaseDir:dataDir,user:'portfolio_local_admin',password:secrets.superPassword,port:selectedPort,persistent:true,autoRehydrateSymlinks:true,authMethod:'scram-sha-256',postgresFlags:['-c','listen_addresses=127.0.0.1','-c','unix_socket_directories=','-c','log_statement=none'],onLog:message=>{startupLog=(startupLog+String(message)).slice(-4000);},onError:()=>{}});
+ const lifecycle=process.platform==='win32'?windowsPostgresLifecycle({dataDir,selectedPort}):cluster;
  let started=false;
  const dbName=kind==='test'?'portfolio_test':'portfolio_dev';
  try{
   if(!(await exists(path.join(dataDir,'PG_VERSION'))))await cluster.initialise();
-  try{await cluster.start();started=true;}catch{throw new Error('Isolated PostgreSQL did not start: '+startupLog.split('\n').filter(line=>/FATAL|PANIC|ERROR|could not|permission denied/i.test(line)).join(' ' ).slice(0,800));}
+  try{await lifecycle.start();started=true;}catch(e){if(process.platform==='win32')throw e;throw new Error('Isolated PostgreSQL did not start: '+startupLog.split('\n').filter(line=>/FATAL|PANIC|ERROR|could not|permission denied/i.test(line)).join(' ' ).slice(0,800),{cause:e});}
   const admin=new pg.Client({connectionString:cstr('portfolio_local_admin',secrets.superPassword,selectedPort,'postgres')});
   await admin.connect();
   try {
@@ -80,7 +82,7 @@ export async function startDevelopmentDatabase({kind='development',port,webPort=
   const migrationURL=cstr('portfolio_migrator',secrets.migratorPassword,selectedPort,dbName);
   await migrateLocal({migrationURL,kind});
   const runtimeURL=cstr('portfolio_runtime',secrets.runtimePassword,selectedPort,dbName);
-  return {runtimeURL,migrationURL,directory,dataDir,backupPrivateKeyPath:privateKeyPath,port:selectedPort,stop:async()=>{if(started){started=false;await cluster.stop();}},
+  return {runtimeURL,migrationURL,directory,dataDir,backupPrivateKeyPath:privateKeyPath,port:selectedPort,stop:async()=>{if(started){await lifecycle.stop();started=false;}},
    env:{PORTFOLIO_RUNTIME_ENV:kind,PORTFOLIO_HOSTED_DEV_APPROVED:'false',PORTFOLIO_MEDIA_MODE:'local',PORTFOLIO_NEON_DEV_STORAGE_APPROVED:'false',...(kind==='test'?{PORTFOLIO_OLLAMA_ENABLED:'false'}:{}),PORTFOLIO_DATABASE_URL:runtimeURL,PORTFOLIO_APP_ORIGIN:'http://localhost:'+webPort,PORTFOLIO_AUTH_SECRET:secrets.authSecret,PORTFOLIO_RELEASE_APPROVED:'false',PORTFOLIO_MAIL_MODE:'local',PORTFOLIO_MAIL_SINK_DIRECTORY:path.join(directory,'mail'),PORTFOLIO_DEV_MEDIA_DIRECTORY:path.join(directory,'media'),PORTFOLIO_BACKUP_DIRECTORY:backupDirectory,PORTFOLIO_BACKUP_PUBLIC_KEY:backupPublicKey}};
- }catch(e){if(started){try{await cluster.stop();}catch{}}throw e;}
+ }catch(e){if(started){try{await lifecycle.stop();}catch{}}throw e;}
 }
