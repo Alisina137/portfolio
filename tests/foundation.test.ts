@@ -52,3 +52,9 @@ test('typed response, safe errors, exact same-origin and payload validation',asy
  const large=new Request('http://localhost:3000/api/admin/example',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"value":"too large"}'});
  await assert.rejects(jsonBody(large,8),e=>e instanceof AppError&&e.code==='PAYLOAD_TOO_LARGE');
 });
+test('JSON MIME is exact and untrusted fetch metadata fails closed',async()=>{
+ const req=(type:string,site='same-origin')=>new Request('http://localhost:3000/api/admin/example',{method:'POST',headers:{origin:'http://localhost:3000','sec-fetch-site':site,'content-type':type},body:'{}'});
+ for(const mime of ['application/jsonp','application/json-other','text/plain'])await assert.rejects(jsonBody(req(mime)),(e:AppError)=>e.code==='UNSUPPORTED_MEDIA');
+ assert.deepEqual(await jsonBody(req('application/json; charset=UTF-8')),{});
+ assert.throws(()=>assertSameOrigin(req('application/json','cross-site'),'http://localhost:3000'),(e:AppError)=>e.code==='FORBIDDEN');
+});

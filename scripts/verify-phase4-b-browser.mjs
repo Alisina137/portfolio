@@ -37,7 +37,7 @@ try{
  assert.equal((await pool.query('SELECT state FROM portfolio.contact_submissions WHERE id=$1',[out.record_id])).rows[0].state,'unread');
  await mkdir('card-layout-evidence',{recursive:true});await publicPage.screenshot({path:'card-layout-evidence/phase4-contact-receipt.png',fullPage:true});
  await page.goto(invite);await page.getByRole('button',{name:'Continue',exact:true}).click();
- await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
+ await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const secret=(await page.locator('code').first().textContent()).trim(),otp=createOTP(base32.decode(secret));const step=()=>Math.floor(Date.now()/30000);let last=step()-2;
  async function nextCode(){const next=Math.max(last+1,step());while(step()+1<next)await new Promise(r=>setTimeout(r,200));last=next;return otp.hotp(next)}
  await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify setup'}).click();await page.getByRole('heading',{name:'Store your recovery codes'}).waitFor();await page.getByLabel('I have stored my recovery codes securely').check();await page.getByRole('button',{name:'Complete setup'}).click();await page.waitForURL(/\/admin\/sign-in/);

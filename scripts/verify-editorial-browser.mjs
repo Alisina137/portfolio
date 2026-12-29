@@ -32,7 +32,7 @@ try{
  // Use the same actual owner entry UI as the dedicated authentication browser journey,
  // rather than a separate APIRequestContext transport/cookie fixture.
  await page.goto(invitation);await page.getByRole('button',{name:'Continue',exact:true}).click();
- await page.getByLabel('New password',{exact:false}).first().fill(password);await page.getByLabel('Confirm new password').fill(password);
+ await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);
  await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const secret=(await page.locator('code').first().textContent()).trim();assert.ok(secret);
  const otp=createOTP(base32.decode(secret)),currentStep=()=>Math.floor(Date.now()/30000);let lastStep=currentStep()-1;
@@ -45,6 +45,7 @@ try{
  await page.goto(origin+'/admin/content/profile',{waitUntil:'networkidle'});
  await page.locator('#en-displayName').fill('Synthetic browser profile');await page.locator('#en-professionalTitle').fill('Test engineer');await page.locator('#en-heroIntroduction').fill('Example introduction');await page.locator('#en-aboutSummary').fill('Example biography');
  await page.locator('#fa-displayName').fill('نمایه آزمایشی');await page.locator('#fa-professionalTitle').fill('مهندس آزمون');await page.locator('#fa-heroIntroduction').fill('معرفی نمونه');await page.locator('#fa-aboutSummary').fill('زندگی‌نامه نمونه');
+ await page.evaluate(()=>{window.__portfolioUploadDocument='same-document';});
  await page.getByRole('button',{name:'Choose or upload media'}).click();
  const dialog=page.getByRole('dialog',{name:'Choose or upload media'});
  await dialog.getByRole('button',{name:'Upload',exact:true}).click();
@@ -64,6 +65,7 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  }
  await mkdir('card-layout-evidence',{recursive:true});
+ assert.equal(await page.evaluate(()=>window.__portfolioUploadDocument),'same-document','Upload/save must retain the current document and unsaved fields');
  await page.screenshot({path:'card-layout-evidence/editorial-synthetic-owner-profile.png',fullPage:true});console.log('Browser: private validated upload, bilingual draft save and responsive editor verified.');
  await page.getByRole('link',{name:'Private preview'}).click();await page.getByRole('button',{name:'Review and publish'}).waitFor();await page.getByLabel('Preview viewport').selectOption('phone');await page.getByLabel('Preview theme').selectOption('dark');await page.getByRole('button',{name:'Dari',exact:true}).click();await page.getByRole('heading',{name:'نمایه آزمایشی',level:1,exact:true}).waitFor();await page.screenshot({path:'card-layout-evidence/editorial-synthetic-dari-preview.png',fullPage:true});console.log('Browser: private Dari preview, isolated theme and viewport verified.');
  await page.getByRole('button',{name:'Review and publish'}).click();

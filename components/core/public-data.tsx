@@ -18,6 +18,9 @@ export function PublicSnapshotProvider({locale,initial,children}:{locale:Locale;
  const refresh=useCallback(async()=>{
   if(!navigator.onLine){setOffline(true);setLoading(false);setUnavailable(current.current===null);return;}
   setOffline(false);const run=++attempt.current;abort.current?.abort();const controller=new AbortController();abort.current=controller;setRefreshing(true);
+  // A cold retry has no safe content yet: show the matching skeleton only then.
+  // Refreshing a previously loaded projection stays non-blocking and never replaces it.
+  if(current.current===null){setLoading(true);setUnavailable(false);}
   try{
    const value=current.current;
    const response=await fetch('/api/public/home?locale='+locale,{cache:'no-cache',credentials:'same-origin',signal:controller.signal,headers:value?{'If-None-Match':publicSnapshotETag(value)}:{}});

@@ -18,7 +18,8 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
+  browser-acceptance:
+    name: Portfolio browser acceptance gate
     # Playwright 1.56 supports Ubuntu 24.04; newer ubuntu-latest images break browser install.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -96,6 +97,7 @@ jobs:
           }
           lane_three() {
             local failed=0
+            run_suite verify-phase6-c-browser || failed=1
             run_suite verify-phase5-c-browser || failed=1
             run_suite verify-phase5-b-browser || failed=1
             run_suite verify-phase2-a-browser || failed=1
