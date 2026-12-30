@@ -4,7 +4,7 @@ import type {PoolClient} from 'pg';
 import {encrypt,decrypt,digest,checkedEmail} from '../auth/crypto';
 import {AppError} from '../http';
 import {configuredOrigin,runtimeEnvironment} from '../config';
-import {productionGmailReady,singleMailbox} from '@/lib/shared/production-providers';
+import {productionGmailReady,singleMailbox,contactOwnerNotice,approvedContactOwnerNotice} from '@/lib/shared/production-providers';
 import {getPool,withTransaction} from '../db';
 import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
 import path from 'node:path';
@@ -57,10 +57,26 @@ async function sendGmailPayload(payload:Payload,id:string):Promise<SendResult>{
 export const configuredSender:CommunicationSender=async(payload,id)=>communicationMode()==='local'?localSender(payload,id):communicationMode()==='gmail'?gmailSender(payload,id):{state:'failed',mode:'gmail'};
 /** Legacy owner security/email notices use their own durable queue. Claim to
  * unknown BEFORE provider I/O: a lost acknowledgement must never resend a link. */
+/** Called only inside the verified-contact transition transaction. Replays never enqueue twice.
+ * Reuse the existing owner notification queue; local delivery stays in the private sink. */
+export async function queueVerifiedContactNotice(tx:PoolClient){
+ const mode=communicationMode(),env=runtimeEnvironment();
+ const recipient=env==='production'&&productionGmailReady()?process.env.PORTFOLIO_GMAIL_SENDER:mode==='local'&&env!=='production'?'portfolio-notifications@test.invalid':undefined;
+ if(!recipient)return false;
+ const notice=contactOwnerNotice(configuredOrigin(),recipient);if(!notice)throw invalid();
+ const id=randomUUID();
+ await tx.query('INSERT INTO portfolio.email_outbox(id,purpose,payload_cipher) VALUES($1,$2,$3)',[id,notice.purpose,encrypt('outbox:'+id,JSON.stringify(notice))]);
+ return true;
+}
 type OwnerMailRow={id:string;purpose:string;payload_cipher:string;created_at:Date};
 async function ownerMailPayload(tx:PoolClient,row:OwnerMailRow):Promise<Payload|null>{
  const p=JSON.parse(decrypt('outbox:'+row.id,row.payload_cipher)) as {recipient?:unknown;purpose?:unknown;link?:unknown;subject?:unknown;text?:unknown};
  if(!singleMailbox(p.recipient)||p.purpose!==row.purpose)return null;
+ if(row.purpose==='contact_notification'){
+  // Send only to the owner-approved dedicated mailbox already used by production Gmail.
+  const notice=approvedContactOwnerNotice(p,configuredOrigin(),process.env.PORTFOLIO_GMAIL_SENDER);
+  return notice?{recipient:notice.recipient,locale:notice.locale,subject:notice.subject,text:notice.text}:null;
+ }
  if(row.purpose==='operational_alert'){
   if(typeof p.subject!=='string'||typeof p.text!=='string'||p.subject.length>200||/[\r\n]/.test(p.subject)||Buffer.byteLength(p.text)>64000)return null;
   return {recipient:p.recipient,subject:p.subject,text:p.text,locale:'en'};

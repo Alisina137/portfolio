@@ -9,7 +9,7 @@ import {AppError} from '../http';
 import {normalizeSearch,type Locale} from '@/lib/shared/i18n';
 import {contactSubmissionSchema,contactVerifySchema,inboxQuerySchema,triageSchema,replyDraftSchema,replyReviewSchema,replySendSchema,contactReplyScope,type ContactPayload,type ContactState,type DeliveryState,type InboxRow,type MessageDetail,type ReplyDraft,type ReplyHistory,type RelatedContact} from '@/lib/shared/phase4/contacts';
 import {servicesPublicSchema} from '@/lib/shared/phase2/a';
-import {enqueueCommunication,readCommunicationState,scrubCommunicationRecord} from './communications';
+import {enqueueCommunication,readCommunicationState,scrubCommunicationRecord,queueVerifiedContactNotice} from './communications';
 import {requireGuestIntake} from './intake-policy';
 const uuid=z.uuid(),missing=()=>new AppError('NOT_FOUND','messages.notFound'),stale=()=>new AppError('CONFLICT','messages.changed'),invalidLink=()=>new AppError('EXPIRED','contact.linkInvalid');
 function parse<T>(schema:z.ZodType<T>,input:unknown):T{const p=schema.safeParse(input);if(!p.success)throw new AppError('INVALID_INPUT','contact.invalidFields',{fieldErrors:Object.fromEntries(p.error.issues.map(i=>[i.path.join('.')||'form','Check this field and its length.']))});return p.data}
@@ -61,7 +61,8 @@ export async function verifyContact(input:unknown){const {token}=parse(contactVe
  if(!exact||exact.revoked_at||exact.expires_at<=new Date())throw invalidLink();
  if(exact.consumed_at&&row.verified_at)return {confirmed:true};
  if(row.verified_at||row.version!==cap.contact_version||row.expires_at<=new Date()||exact.consumed_at)throw invalidLink();
- await tx.query('UPDATE portfolio.contact_capabilities SET consumed_at=now() WHERE digest=$1',[hashed]);await tx.query("UPDATE portfolio.contact_submissions SET verified_at=now(),state='unread',is_unread=true,version=version+1,updated_at=now() WHERE id=$1",[row.id]);return {confirmed:true};
+ await tx.query('UPDATE portfolio.contact_capabilities SET consumed_at=now() WHERE digest=$1',[hashed]);await tx.query("UPDATE portfolio.contact_submissions SET verified_at=now(),state='unread',is_unread=true,version=version+1,updated_at=now() WHERE id=$1",[row.id]);
+ await queueVerifiedContactNotice(tx);return {confirmed:true};
  });}
 function inboxRow(r:Row):InboxRow{const p=decode(r);if(!r.verified_at||r.state==='unverified')throw missing();return {id:r.id,reference:safeRef(r.id),name:p.name,email:p.email,subject:p.subject,state:r.state,unread:r.is_unread,version:r.version,receivedAt:r.verified_at.toISOString(),closedAt:r.closed_at?.toISOString()??null,locale:r.locale}}
 function cursor(text:string|undefined){if(!text)return null;try{const [date,id]=JSON.parse(Buffer.from(text,'base64url').toString('utf8'));if(typeof date!=='string'||!uuid.safeParse(id).success||!Number.isFinite(Date.parse(date)))throw Error();return {date:new Date(date),id}}catch{throw new AppError('INVALID_INPUT','messages.invalidCursor')}}

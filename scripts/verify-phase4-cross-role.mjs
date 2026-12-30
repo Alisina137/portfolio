@@ -44,6 +44,7 @@ try{
  assert.equal((await getPool().query("SELECT count(*)::int n FROM portfolio.consultation_reservations WHERE state IN ('held','confirmed')")).rows[0].n,0);
  let stats=await dashboard();assert.equal(stats.consultations.pending,0);assert.equal(stats.messages.unread,0);
  assert.equal((await listContacts({filter:'active'})).items.length,0);
+ assert.equal((await getPool().query("SELECT count(*)::int n FROM portfolio.email_outbox WHERE purpose='contact_notification'")).rows[0].n,0,'Unverified submissions never notify owner');
  await runCommunicationLocal(false);
  const bookingToken=token((await received(bookingEmail,'/book/verify#'))[0],'/book/verify');
  const contactToken=token((await received(contactEmail,'/contact/verify#'))[0],'/contact/verify');
@@ -55,6 +56,15 @@ try{
  stats=await dashboard();assert.equal(stats.consultations.pending,1);assert.equal(stats.messages.unread,1);
  const listed=(await listContacts({filter:'unread'})).items;assert.equal(listed.length,1);
  assert.equal(listed[0].email,contactEmail);
+ const notices=(await getPool().query("SELECT id,state FROM portfolio.email_outbox WHERE purpose='contact_notification'")).rows;
+ assert.equal(notices.length,1,'Successful verification and replay enqueue exactly one owner notice');assert.equal(notices[0].state,'queued');
+ const {localOutbox}=await import('../lib/server/auth/private-cli.ts');
+ await localOutbox(db.env.PORTFOLIO_MAIL_SINK_DIRECTORY);
+ const notice=JSON.parse(await readFile(path.join(db.env.PORTFOLIO_MAIL_SINK_DIRECTORY,notices[0].id+'.json'),'utf8'));
+ assert.equal(notice.recipient,'portfolio-notifications@test.invalid');assert.equal(notice.link,db.env.PORTFOLIO_APP_ORIGIN+'/admin/messages');
+ assert.equal(notice.subject,'New verified portfolio message');assert.ok(notice.text.includes(notice.link));
+ for(const secret of [contactEmail,'Synthetic inbox guest','Cross role private test','Private synthetic contact only',contactToken,listed[0].id])assert.ok(!JSON.stringify(notice).includes(secret),'Notice must not include guest data or identifiers');
+ assert.equal((await getPool().query("SELECT state FROM portfolio.email_outbox WHERE id=$1",[notices[0].id])).rows[0].state,'accepted');
  const id=verified.booking.id,decision={action:'approve',version:verified.booking.version,confirmed:true,meeting:{instructions:'Private synthetic meeting details',link:''},proof};
  const approved=await doOwnerAction(id,decision,async(_tx,s,p)=>{assert.equal(s,bookingActionScope(id,decision));assert.equal(p,proof)});
  assert.equal(approved.state,'confirmed');
