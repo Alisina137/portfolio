@@ -65,6 +65,8 @@ try{
  const downloaded=await publicPage.evaluate(async href=>{const r=await fetch(href+'&download=1');return {status:r.status,mime:r.headers.get('content-type'),disposition:r.headers.get('content-disposition'),size:(await r.arrayBuffer()).byteLength}},cvPath);
  assert.equal(downloaded.status,200);assert.equal(downloaded.mime,'application/pdf');assert.match(downloaded.disposition,/attachment/);assert.equal(downloaded.size,bytes.length);
  await publicPage.goto(origin+'/fa#about',{waitUntil:'networkidle'});await publicPage.getByText('فایل انگلیسی',{exact:true}).waitFor();
+ const {verifyRebuiltPortfolio}=await import('./smoke-deployed.mjs');
+ await verifyRebuiltPortfolio({origin,allowLoopback:true,fixture:true,allowEmptyWork:true});
  await page.getByRole('button',{name:'Archive publication',exact:true}).click();await freshAction();await page.getByText('This publication was archived in both languages. History was retained.').waitFor();
  assert.equal(await publicPage.evaluate(async href=>(await fetch(href)).status,cvPath),404);
  await page.goto(origin+'/admin/content/contact',{waitUntil:'networkidle'});await page.locator('#heading-en').fill('Get in touch');await page.locator('#heading-fa').fill('تماس بگیرید');

@@ -1,4 +1,4 @@
-# Manual-only: run against the reviewed hosted release after explicit Code 7.
+# Manual-only: operator must verify the exact live Render SHA after approved Code 7.
 name: Portfolio Render hosted HTTP smoke
 on:
   workflow_dispatch:
@@ -8,17 +8,37 @@ on:
         required: true
         type: boolean
         default: false
+      reviewed_sha:
+        description: 'Exact approved main commit, independently verified live on Render'
+        required: true
+        type: string
+      allow_empty_work:
+        description: 'Owner confirms no published case studies yet; check honest empty Work instead'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   hosted-smoke:
     if: inputs.code7_confirmed == true
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verify reviewed deployed Render endpoints
-        run: node scripts/smoke-deployed.mjs --url=https://alisina-portfolio.onrender.com --mode=preview
+      - name: Verify reviewed main revision
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$REVIEWED_SHA"
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+      - name: Verify rebuilt portfolio published endpoints
+        env:
+          ALLOW_EMPTY_WORK: ${{ inputs.allow_empty_work }}
+        run: |
+          args=()
+          if [ "$ALLOW_EMPTY_WORK" = true ]; then args+=(--allow-empty-work); fi
+          node scripts/smoke-deployed.mjs --url=https://alisina-portfolio.onrender.com --mode=preview "${args[@]}"

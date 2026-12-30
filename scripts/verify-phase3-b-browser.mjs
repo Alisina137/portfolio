@@ -81,6 +81,8 @@ try{
  const privateEdit=await saveProject(published[1].id,{version:published[1].version,content:{...firstContent,title:pair('Unpublished revised private title','عنوان خصوصی جدید')}});
  child=spawn(process.execPath,[path.join(ROOT,'node_modules','next','dist','bin','next'),'start','--hostname','127.0.0.1','--port',String(port)],{cwd:ROOT,env:{...process.env,...db.env},stdio:'inherit'});
  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(origin+'/api/health')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,500))}assert.ok(ready);
+ const {verifyRebuiltPortfolio}=await import('./smoke-deployed.mjs');
+ await verifyRebuiltPortfolio({origin,allowLoopback:true,fixture:true,requireFixtureMedia:true});
  const {chromium}=await import(process.env.PLAYWRIGHT_MODULE?pathToFileURL(process.env.PLAYWRIGHT_MODULE).href:'playwright');
  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{} )});
  await mkdir('card-layout-evidence',{recursive:true});
