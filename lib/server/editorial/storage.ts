@@ -4,6 +4,7 @@ import {constants} from 'node:fs';
 import {resolve,join,dirname,relative,isAbsolute} from 'node:path';
 import {S3Client,PutObjectCommand,GetObjectCommand,DeleteObjectCommand,ListObjectsV2Command} from '@aws-sdk/client-s3';
 import {runtimeEnvironment} from '../config';
+import {productionApproved} from '@/lib/shared/production-providers';
 import {AppError} from '../http';
 const max=10*1024*1024;
 const pdfMax=15*1024*1024;
@@ -39,12 +40,13 @@ export function storage():Storage {
   };
  }
  if(mode!=='neon'||env==='test')unavailable();
- const approved=env==='production'?process.env.PORTFOLIO_RELEASE_APPROVED==='true':process.env.PORTFOLIO_NEON_DEV_STORAGE_APPROVED==='true';
+ const approved=env==='production'?productionApproved():process.env.PORTFOLIO_NEON_DEV_STORAGE_APPROVED==='true';
  if(!approved)unavailable();
  // Explicit environment-specific branch configuration. No fallback to ambient/default AWS credentials.
  const prefix=env==='production'?'PORTFOLIO_NEON_STORAGE_':'PORTFOLIO_NEON_DEV_STORAGE_';
  const endpoint=process.env[prefix+'ENDPOINT'],region=process.env[prefix+'REGION'],accessKeyId=process.env[prefix+'ACCESS_KEY'],secretAccessKey=process.env[prefix+'SECRET_KEY'],bucket=process.env[prefix+'BUCKET'],branch=process.env[prefix+'BRANCH_ID'];
  if(!endpoint||!region||!accessKeyId||!secretAccessKey||!bucket||!/^portfolio-[a-z0-9-]+$/.test(bucket)||!branch||!/^br-[a-z0-9-]+$/.test(branch))unavailable();
+ if(env==='production'&&(branch==='br-hidden-grass-bg1ah5xn'||branch===process.env.PORTFOLIO_NEON_BACKUP_STORAGE_BRANCH_ID||bucket!=='portfolio-media-private'))unavailable();
  if(env==='development'&&(branch!=='br-hidden-grass-bg1ah5xn'||endpoint.replace(/\/$/,'')!=='https://br-hidden-grass-bg1ah5xn.storage.c-9.eu-central-1.aws.neon.tech'||region!=='eu-central-1'||bucket!=='portfolio-media-private'))unavailable();
  try{const u=new URL(endpoint);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||!u.hostname.endsWith('.neon.tech')||!u.hostname.startsWith(branch+'.storage.')||u.pathname!=='/')unavailable();}catch{unavailable();}
  const client=new S3Client({endpoint,region,forcePathStyle:true,credentials:{accessKeyId,secretAccessKey},maxAttempts:2});

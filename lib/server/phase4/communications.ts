@@ -3,7 +3,8 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {encrypt,decrypt,digest,checkedEmail} from '../auth/crypto';
 import {AppError} from '../http';
-import {runtimeEnvironment} from '../config';
+import {configuredOrigin,runtimeEnvironment} from '../config';
+import {productionGmailReady,singleMailbox} from '@/lib/shared/production-providers';
 import {getPool,withTransaction} from '../db';
 import {mkdir,writeFile,readFile,unlink} from 'node:fs/promises';
 import path from 'node:path';
@@ -31,20 +32,71 @@ export async function enqueueCommunication(tx:PoolClient,input:CommunicationInpu
 export async function readCommunicationState(tx:PoolClient,id:string):Promise<{id:string,state:CommunicationState}>{if(!uuid(id))throw invalid();const r=(await tx.query<{id:string,state:CommunicationState}>('SELECT id,state FROM portfolio.communication_outbox WHERE id=$1',[id])).rows[0];if(!r)throw new AppError('NOT_FOUND','communications.notFound');return r;}
 type SendResult={state:'accepted'|'failed'|'unknown',mode:'local'|'gmail',retryable?:boolean};
 export type CommunicationSender=(payload:Payload,id:string)=>Promise<SendResult>;
-export function communicationMode(){const env=runtimeEnvironment();if((env==='development'||env==='test')&&process.env.PORTFOLIO_MAIL_MODE==='local'&&process.env.PORTFOLIO_MAIL_SINK_DIRECTORY)return 'local';if(env==='development'&&process.env.PORTFOLIO_MAIL_MODE==='gmail-dev'&&process.env.PORTFOLIO_GMAIL_DEV_APPROVED==='true'&&process.env.PORTFOLIO_GMAIL_CLIENT_ID&&process.env.PORTFOLIO_GMAIL_CLIENT_SECRET&&process.env.PORTFOLIO_GMAIL_REFRESH_TOKEN&&process.env.PORTFOLIO_GMAIL_TEST_RECIPIENT&&process.env.PORTFOLIO_GMAIL_SENDER)return 'gmail';return 'disabled';}
+export function communicationMode(){const env=runtimeEnvironment();if((env==='development'||env==='test')&&process.env.PORTFOLIO_MAIL_MODE==='local'&&process.env.PORTFOLIO_MAIL_SINK_DIRECTORY)return 'local';if(env==='development'&&process.env.PORTFOLIO_MAIL_MODE==='gmail-dev'&&process.env.PORTFOLIO_GMAIL_DEV_APPROVED==='true'&&process.env.PORTFOLIO_GMAIL_CLIENT_ID&&process.env.PORTFOLIO_GMAIL_CLIENT_SECRET&&process.env.PORTFOLIO_GMAIL_REFRESH_TOKEN&&process.env.PORTFOLIO_GMAIL_TEST_RECIPIENT&&process.env.PORTFOLIO_GMAIL_SENDER)return 'gmail';if(productionGmailReady())return 'gmail';return 'disabled';}
 async function localSender(payload:Payload,id:string):Promise<SendResult>{
  const dir=process.env.PORTFOLIO_MAIL_SINK_DIRECTORY;if(!dir||communicationMode()!=='local')return {state:'failed',mode:'local'};
  const output=path.join(dir,id+'.json'),bytes=JSON.stringify({...payload,communicationId:id,mode:'local'})+'\n';
  try{await mkdir(dir,{recursive:true,mode:0o700});await writeFile(output,bytes,{mode:0o600,flag:'wx'});return {state:'accepted',mode:'local'};}catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST'){try{if(await readFile(output,'utf8')===bytes)return {state:'accepted',mode:'local'};}catch{}return {state:'unknown',mode:'local'};}return {state:'unknown',mode:'local'};}
 }
 async function gmailSender(payload:Payload,id:string):Promise<SendResult>{
- if(communicationMode()!=='gmail'||payload.recipient!==process.env.PORTFOLIO_GMAIL_TEST_RECIPIENT?.trim().toLowerCase())return {state:'failed',mode:'gmail'};
- const sender=process.env.PORTFOLIO_GMAIL_SENDER!;try{checkedEmail(sender);}catch{return {state:'failed',mode:'gmail'};}
+ if(communicationMode()!=='gmail'||!singleMailbox(payload.recipient)||runtimeEnvironment()!=='production'&&payload.recipient!==process.env.PORTFOLIO_GMAIL_TEST_RECIPIENT?.trim().toLowerCase())return {state:'failed',mode:'gmail'};
+ return sendGmailPayload(payload,id);
+}
+/** Explicit owner-approved one-recipient provider test; no app DB, no release flags, no arbitrary payload. */
+export async function sendGmailProductionSmoke(recipient:string,confirmed:boolean){
+ if(!confirmed||process.env.PORTFOLIO_GMAIL_SMOKE_APPROVED!=='true'||process.env.PORTFOLIO_RELEASE_APPROVED==='true'||runtimeEnvironment()==='production'||!singleMailbox(recipient)||recipient!==process.env.PORTFOLIO_GMAIL_TEST_RECIPIENT?.trim().toLowerCase())throw new AppError('FORBIDDEN','communications.smokeNotApproved');
+ return sendGmailPayload({recipient,locale:'en',subject:'Portfolio production email verification',text:'This is a single owner-approved synthetic delivery test. No booking was created, no client data was sent, and the portfolio has not been released.'},randomUUID());
+}
+async function sendGmailPayload(payload:Payload,id:string):Promise<SendResult>{
+ if(!singleMailbox(payload.recipient)||!process.env.PORTFOLIO_GMAIL_CLIENT_ID||!process.env.PORTFOLIO_GMAIL_CLIENT_SECRET||!process.env.PORTFOLIO_GMAIL_REFRESH_TOKEN)return {state:'failed',mode:'gmail'};
+ const sender=process.env.PORTFOLIO_GMAIL_SENDER!;if(!singleMailbox(sender)||typeof payload.subject!=='string'||!payload.subject.trim()||payload.subject.length>200||/[\r\n]/.test(payload.subject)||typeof payload.text!=='string'||!payload.text.trim()||Buffer.byteLength(payload.text)>64000)return {state:'failed',mode:'gmail'};
  let token:string;try{const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:process.env.PORTFOLIO_GMAIL_CLIENT_ID!,client_secret:process.env.PORTFOLIO_GMAIL_CLIENT_SECRET!,refresh_token:process.env.PORTFOLIO_GMAIL_REFRESH_TOKEN!,grant_type:'refresh_token'}),redirect:'error',signal:AbortSignal.timeout(6000)});if(!r.ok)return {state:'failed',mode:'gmail',retryable:r.status===429||r.status>=500};const t=await r.json();if(typeof t.access_token!=='string')return {state:'failed',mode:'gmail'};token=t.access_token;}catch{return {state:'failed',mode:'gmail',retryable:true};}
  const mime=['From: '+sender,'To: '+payload.recipient,'Subject: =?UTF-8?B?'+Buffer.from(payload.subject).toString('base64')+'?=','MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','Message-ID: <'+id+'@portfolio.local>','',Buffer.from(payload.text).toString('base64').match(/.{1,76}/g)!.join('\r\n')].join('\r\n');
  try{const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({raw:Buffer.from(mime).toString('base64url')}),redirect:'error',signal:AbortSignal.timeout(6000)});if(r.ok){const v=await r.json();return {state:typeof v.id==='string'&&v.id?'accepted':'unknown',mode:'gmail'};}if([400,401,403,404,429].includes(r.status))return {state:'failed',mode:'gmail',retryable:r.status===429};return {state:'unknown',mode:'gmail'};}catch{return {state:'unknown',mode:'gmail'};}
 }
 export const configuredSender:CommunicationSender=async(payload,id)=>communicationMode()==='local'?localSender(payload,id):communicationMode()==='gmail'?gmailSender(payload,id):{state:'failed',mode:'gmail'};
+/** Legacy owner security/email notices use their own durable queue. Claim to
+ * unknown BEFORE provider I/O: a lost acknowledgement must never resend a link. */
+type OwnerMailRow={id:string;purpose:string;payload_cipher:string;created_at:Date};
+async function ownerMailPayload(tx:PoolClient,row:OwnerMailRow):Promise<Payload|null>{
+ const p=JSON.parse(decrypt('outbox:'+row.id,row.payload_cipher)) as {recipient?:unknown;purpose?:unknown;link?:unknown;subject?:unknown;text?:unknown};
+ if(!singleMailbox(p.recipient)||p.purpose!==row.purpose)return null;
+ if(row.purpose==='operational_alert'){
+  if(typeof p.subject!=='string'||typeof p.text!=='string'||p.subject.length>200||/[\r\n]/.test(p.subject)||Buffer.byteLength(p.text)>64000)return null;
+  return {recipient:p.recipient,subject:p.subject,text:p.text,locale:'en'};
+ }
+ const definitions:Record<string,{route:string;subject:string;body:string;challenge?:string}>={
+  'password-reset':{route:'/admin/reset-password',subject:'Reset your portfolio admin password',body:'You requested an administrator password reset. Use this private link within 30 minutes. If you did not request this, ignore it.',challenge:'reset-link'},
+  'verify-new-email':{route:'/admin/settings/email/verify',subject:'Verify your new portfolio admin email',body:'Confirm your new administrator email within 30 minutes. If you did not request this, ignore it.',challenge:'email-link'},
+  'email-changed':{route:'/admin/sign-in',subject:'Portfolio admin email changed',body:'The administrator email was changed. If unexpected, use your offline recovery procedure.'},
+  'password-changed':{route:'/admin/sign-in',subject:'Portfolio admin password changed',body:'The administrator password was changed. If unexpected, use your offline recovery procedure.'}
+ };
+ const def=definitions[row.purpose];if(!def||typeof p.link!=='string')return null;
+ const url=new URL(p.link),origin=configuredOrigin();if(url.origin!==origin||url.pathname!==def.route||url.search||url.username||url.password)return null;
+ if(def.challenge){
+  const token=url.hash.match(/^#token=([a-zA-Z0-9_-]{43})$/)?.[1];if(!token)return null;
+  const r=(await tx.query<{email:string;id:string;pending_email_cipher:string|null}>(`SELECT o.id,o.email,c.pending_email_cipher FROM portfolio.owner_challenge c JOIN portfolio.owner_identity o ON o.id=c.owner_id WHERE c.digest=$1 AND c.purpose=$2 AND c.consumed_at IS NULL AND c.expires_at>now() AND c.epoch=o.epoch`,[digest('challenge',token),def.challenge])).rows[0];if(!r)return null;
+  const expected=def.challenge==='email-link'&&r.pending_email_cipher?decrypt('email:'+r.id,r.pending_email_cipher):r.email;if(p.recipient!==expected.toLowerCase())return null;
+ }else if(url.hash)return null;
+ return {recipient:p.recipient,locale:'en',subject:def.subject,text:def.body+'\n\n'+url.href};
+}
+export async function drainProductionOwnerMail(limit=20){
+ if(runtimeEnvironment()!=='production'||!productionGmailReady())return 0;
+ let processed=0;
+ for(let i=0;i<Math.min(limit,40);i++){
+  const claimed=await withTransaction(async tx=>{
+   const r=(await tx.query<OwnerMailRow>("SELECT id,purpose,payload_cipher,created_at FROM portfolio.email_outbox WHERE state='queued' AND due_at<=now() ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")).rows[0];if(!r)return null;
+   let payload:Payload|null=null;try{payload=await ownerMailPayload(tx,r)}catch{}
+   await tx.query("UPDATE portfolio.email_outbox SET state=$2,completed_at=now() WHERE id=$1 AND state='queued'",[r.id,payload?'unknown':'failed']);return {id:r.id,payload};
+  });
+  if(!claimed)break;processed++;
+  if(!claimed.payload)continue;
+  const result=await gmailSender(claimed.payload,claimed.id);
+  await getPool().query("UPDATE portfolio.email_outbox SET state=$2,completed_at=now() WHERE id=$1 AND state='unknown'",[claimed.id,result.state]);
+ }
+ return processed;
+}
+
 function payloadOf(r:Row){if(!r.payload_cipher)throw conflict();return JSON.parse(decrypt('communication:'+r.id,r.payload_cipher)) as Payload;}
 function rowDto(r:Row){return {id:r.id,purpose:r.purpose,state:r.state,disposition:r.disposition,version:r.version,attempts:r.attempts,dueAt:r.due_at.toISOString(),createdAt:r.created_at.toISOString(),completedAt:r.completed_at?.toISOString()??null,canRetry:r.state==='failed'&&!!r.payload_cipher&&r.attempts<5&&(!r.expires_at||+r.expires_at>Date.now())&&['provider_failed','manually_reconciled'].includes(r.disposition)};}
 export type CommunicationDelivery=ReturnType<typeof rowDto>;

@@ -57,3 +57,13 @@ test('production database is separately pinned, TLS verified and runtime-only be
  for(const raw of [valid.replace('verify-full','require'),valid.replace('portfolio_runtime','portfolio_migrator'),valid.replace(host,HOSTED_DEV.host),valid.replace('portfolio_prod','portfolio_dev'),valid+'&options=unsafe'])assert.throws(()=>productionDatabaseURL(raw,env));
  for(const override of [{PORTFOLIO_RELEASE_APPROVED:'false'},{PORTFOLIO_RUNTIME_ENV:'development'},{PORTFOLIO_HOSTED_DEV_APPROVED:'true'},{PORTFOLIO_PRODUCTION_DATABASE_HOST:HOSTED_DEV.host},{PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_dev'}])assert.throws(()=>productionDatabaseURL(valid,{...env,...override}));
 });
+
+test('production migration guard requires distinct migrator and explicit Code 7 before any network action',async()=>{
+ const {productionMigrationURL,productionDatabaseURL}=await import('../lib/shared/production-db.mjs');
+ const host='ep-synthetic-prod.c-9.eu-central-1.aws.neon.tech';const env={NODE_ENV:'test' as const,PORTFOLIO_RUNTIME_ENV:'production',PORTFOLIO_RELEASE_APPROVED:'true',PORTFOLIO_CODE7_MIGRATION_APPROVED:'true',PORTFOLIO_PRODUCTION_DATABASE_HOST:host,PORTFOLIO_PRODUCTION_DATABASE_NAME:'portfolio_prod'};
+ const url='postgresql://portfolio_migrator:synthetic@'+host+':5432/portfolio_prod?sslmode=verify-full';
+ assert.equal(productionMigrationURL(url,env),url);assert.throws(()=>productionDatabaseURL(url,env));
+ for(const o of [{PORTFOLIO_CODE7_MIGRATION_APPROVED:'false'},{PORTFOLIO_RELEASE_APPROVED:'false'},{PORTFOLIO_RUNTIME_ENV:'test'},{PORTFOLIO_HOSTED_DEV_APPROVED:'true'}])assert.throws(()=>productionMigrationURL(url,{...env,...o}));
+ for(const wrong of [url.replace('portfolio_migrator','portfolio_runtime'),url.replace('verify-full','require'),url.replace('portfolio_prod','portfolio_dev'),url+'&options=unsafe'])assert.throws(()=>productionMigrationURL(wrong,env));
+ const pooled=host.replace('.','-pooler.');assert.throws(()=>productionMigrationURL(url.replace(host,pooled),{...env,PORTFOLIO_PRODUCTION_DATABASE_HOST:pooled}));
+});

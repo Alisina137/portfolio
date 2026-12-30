@@ -1,7 +1,8 @@
 import 'server-only';
 import {mkdir,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
-import {createPublicKey,randomUUID} from 'node:crypto';
+import {createPublicKey,randomUUID,type KeyObject} from 'node:crypto';
+import {productionApproved} from '@/lib/shared/production-providers';
 import {Client,type PoolClient} from 'pg';
 import {getPool,checkDatabase} from '../db';
 import {runtimeEnvironment} from '../config';
@@ -10,8 +11,9 @@ import {fingerprint,openBackup,sha} from './backup-envelope';
 import {rekeyRetainedRecords} from './backup-rekey';
 import {backupSchemaHash,backupTableNames,type Row} from './backup-snapshot';
 export type RecoveryTarget={migrationURL:string;runtimeURL:string;directory:string;port:number};
-const guard=(target:RecoveryTarget)=>{
- if(runtimeEnvironment()==='production'||process.env.PORTFOLIO_RELEASE_APPROVED==='true'||process.env.PORTFOLIO_HOSTED_DEV_APPROVED==='true')throw new Error('recovery_not_local');
+const guard=(target:RecoveryTarget,productionVerification=false)=>{
+ if(runtimeEnvironment()==='production'){if(!productionVerification||!productionApproved()||process.env.PORTFOLIO_CODE7_RESTORE_VERIFY_APPROVED!=='true')throw new Error('recovery_not_local');}
+ else if(productionVerification||process.env.PORTFOLIO_RELEASE_APPROVED==='true'||process.env.PORTFOLIO_HOSTED_DEV_APPROVED==='true')throw new Error('recovery_not_local');
  const source=new URL(process.env.PORTFOLIO_DATABASE_URL??''),m=new URL(target.migrationURL),r=new URL(target.runtimeURL),base=path.resolve('.portfolio-dev'),dir=path.resolve(target.directory);
  if(m.hostname!=='127.0.0.1'||r.hostname!=='127.0.0.1'||m.port!==r.port||Number(m.port)!==target.port||source.port===m.port||m.username!=='portfolio_migrator'||r.username!=='portfolio_runtime'||m.pathname!=='/portfolio_test'||r.pathname!=='/portfolio_test'||path.dirname(dir)!==base||!path.basename(dir).startsWith('test-'))throw new Error('recovery_target_rejected');
 };
@@ -49,7 +51,7 @@ async function sanitize(tables:Record<string,Row[]>,latest:Row[]){
  if(tables.analytics_config)tables.analytics_config=tables.analytics_config.map(r=>({...r,enabled:false,policy_revision:null,activation_environment:null,activated_at:null,version:Number(r.version)+1}));
  return tombstones.size;
 }
-async function restoreMedia(target:RecoveryTarget,manifest:SealedManifest,privateKey:Buffer){
+async function restoreMedia(target:RecoveryTarget,manifest:SealedManifest,privateKey:Buffer|KeyObject){
  const a=backupArchive(),root=path.join(target.directory,'media');await mkdir(root,{recursive:true,mode:0o700});if(await realpath(root)!==root)throw Error('recovery_media_failed');
  const mapped=new Set<string>();for(const m of manifest.mediaObjects){const original=manifest.snapshot.media.find(v=>v.key===m.key&&v.hash===m.hash&&v.size===m.size);if(!original||mapped.has(m.key)||!/^([a-z-]+)\/[0-9a-f-]{36}\/[a-f0-9]{64}\/(full|480|960|1600)\.webp$|^cv-(development|test|production)\/[0-9a-f-]{36}\/[a-f0-9]{64}\/document\.pdf$/.test(m.key))throw Error('recovery_media_failed');
   mapped.add(m.key);const encrypted=await readArchive(a,'objects',m.objectId,m.ciphertextHash);const bytes=openBackup(privateKey,encrypted,'object:'+m.objectId);if(bytes.length!==m.size||sha(bytes)!==m.hash)throw Error('recovery_media_failed');
@@ -57,15 +59,15 @@ async function restoreMedia(target:RecoveryTarget,manifest:SealedManifest,privat
   await mkdir(path.dirname(dst),{recursive:true,mode:0o700});if(await realpath(path.dirname(dst))!==path.dirname(dst))throw Error('recovery_media_failed');await writeFile(dst,bytes,{flag:'wx',mode:0o600});if(sha(await readFile(dst))!==m.hash)throw Error('recovery_media_failed');bytes.fill(0);
  }if(mapped.size!==manifest.snapshot.media.length)throw Error('recovery_media_failed');return mapped.size;
 }
-export async function verifyIsolatedRestore(backupId:string,privateKey:Buffer,target:RecoveryTarget){
- guard(target);await checkDatabase();if(!/^[a-f0-9-]{36}$/.test(backupId))throw Error('recovery_invalid_id');const start=performance.now(),source=getPool(),row=(await source.query("SELECT id,manifest_hash,key_fingerprint FROM portfolio.backup_manifests WHERE id=$1 AND state='verified' AND expires_at>now()",[backupId])).rows[0];if(!row)throw Error('recovery_manifest_unavailable');
+export async function verifyIsolatedRestore(backupId:string,privateKey:Buffer|KeyObject,target:RecoveryTarget,productionVerification=false){
+ guard(target,productionVerification);await checkDatabase();if(!/^[a-f0-9-]{36}$/.test(backupId))throw Error('recovery_invalid_id');const start=performance.now(),source=getPool(),row=(await source.query("SELECT id,manifest_hash,key_fingerprint FROM portfolio.backup_manifests WHERE id=$1 AND state='verified' AND expires_at>now()",[backupId])).rows[0];if(!row)throw Error('recovery_manifest_unavailable');
  const client=new Client({connectionString:target.migrationURL,connectionTimeoutMillis:5000,options:'-c search_path=portfolio,public -c statement_timeout=20000'}),runtime=new Client({connectionString:target.runtimeURL,connectionTimeoutMillis:5000});
  let rowCount=0,mediaCount=0,tombstones=0,permissionChecks=0,code='restore_verification_failed';
  try{
   const a=backupArchive();if(fingerprint(createPublicKey(privateKey))!==row.key_fingerprint)throw Error('recovery_key_mismatch');
   const receipt=await verifyArchiveReceipt(a,row.id,row.manifest_hash,row.key_fingerprint);const encrypted=await readArchive(a,'manifest',row.id,row.manifest_hash);const buffer=openBackup(privateKey,encrypted,'manifest:'+row.id);
   let manifest:SealedManifest;try{manifest=JSON.parse(buffer.toString('utf8'))}finally{buffer.fill(0)}
-  if(manifest.format!==1||manifest.snapshot.format!==1||manifest.backupId!==backupId||manifest.keyFingerprint!==row.key_fingerprint||manifest.snapshot.schemaHash!==receipt.schemaHash||manifest.snapshot.checkpointAt!==receipt.checkpointAt)throw Error('recovery_manifest_invalid');
+  if(manifest.format!==1||manifest.snapshot.format!==1||manifest.backupId!==backupId||manifest.keyFingerprint!==row.key_fingerprint||manifest.snapshot.schemaHash!==receipt.schemaHash||manifest.snapshot.checkpointAt!==receipt.checkpointAt||manifest.snapshot.sourceEnvironment!==runtimeEnvironment())throw Error('recovery_manifest_invalid');
   await client.connect();const marker=(await client.query("SELECT environment_kind,current_user AS role,current_database() AS db FROM portfolio.portfolio_environment WHERE singleton")).rows[0];if(marker.environment_kind!=='test'||marker.role!=='portfolio_migrator'||marker.db!=='portfolio_test')throw Error('recovery_target_rejected');
   const names=await backupTableNames(client as unknown as PoolClient),allowed=safeNames(names),provided=Object.keys(manifest.snapshot.tables);if(provided.length!==names.length||provided.some(x=>!allowed.has(x))||manifest.snapshot.schemaHash!==await backupSchemaHash(client as unknown as PoolClient,names))throw Error('recovery_schema_mismatch');
   for(const table of [...names,...ownedTables])if(await exists(client,table)){const expected=seeds.has(table)?1:0;if(await count(client,table)!==expected)throw Error('recovery_target_not_empty');}

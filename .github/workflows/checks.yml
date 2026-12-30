@@ -36,6 +36,7 @@ jobs:
           node scripts/verify-phase5-a-integration.mjs
           node scripts/verify-phase5-b-integration.mjs
           node scripts/verify-phase5-c-integration.mjs
+          node --conditions=react-server --import tsx scripts/verify-production-transfer.mjs
           npm run check:launch
   windows-startup:
     name: Portfolio Windows startup gate
