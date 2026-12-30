@@ -30,10 +30,10 @@
 .public-chrome .site-nav{gap:8px}
 .public-chrome .site-nav>a:not(.button){padding:7px 11px;border-radius:8px;text-decoration:none;white-space:nowrap;font-size:.9rem}
 .public-chrome .site-nav>a:not(.button):hover,
-.public-chrome .site-nav>a[aria-current=location]{background:var(--tint);color:var(--brand)}
+.public-chrome .site-nav>a:not(.button)[aria-current=location]{background:var(--tint);color:var(--brand)}
 .public-chrome .site-nav .booking-header-cta{margin-inline-start:5px}
 .public-chrome .mobile-public-nav>a:not(.button){border-radius:8px;padding-inline:12px}
-.public-chrome .mobile-public-nav>a[aria-current=location]{color:var(--brand);background:var(--tint)}
+.public-chrome .mobile-public-nav>a:not(.button)[aria-current=location]{color:var(--brand);background:var(--tint)}
 .public-chrome .mobile-public-nav>.button.primary{justify-content:center}
 .public-chrome .site-actions{flex-wrap:nowrap}
 .public-chrome .public-footer{border-block-start:1px solid var(--public-border);padding-block:24px}
@@ -345,3 +345,6 @@ html[lang=fa] .public-chrome .hero-title{line-height:1.5}
 @container (min-width:720px){.public-chrome .public-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(hover:hover) and (pointer:fine){.public-chrome .public-service-card:hover{border-color:color-mix(in srgb,var(--brand) 45%,var(--line));box-shadow:0 8px 20px color-mix(in srgb,var(--brand) 10%,transparent)}}
 @media(max-width:480px){.public-chrome .public-service-grid{gap:12px}.public-chrome .public-service-card{padding:16px;gap:12px}.public-chrome .public-service-actions{justify-content:flex-start;gap:7px 12px}.public-chrome .public-service-footer{padding:15px}}
+
+/* Active consultation navigation retains the filled primary button's contrasting foreground. */
+.public-chrome .site-header .booking-header-cta,.public-chrome .site-header .booking-header-cta[aria-current=page],.public-chrome .site-header .booking-header-cta:hover,.public-chrome .site-header .booking-header-cta:active{color:var(--on)}

@@ -46,3 +46,21 @@
 @media(max-width:850px){.booking-week-grid{grid-template-columns:1fr}}
 @media(max-width:540px){.booking-hero{gap:.6rem;padding:.95rem}.booking-hero-mark{width:69px;border-radius:17px}.booking-hero-mark svg{width:57px;height:57px}.booking-steps li{padding:.4rem;flex-basis:8rem;font-size:.82rem}.booking-step-number{width:22px;height:22px}.booking-calendar .field{max-inline-size:100%;width:100%}.booking-slots .booking-slot{min-height:53px}.booking-selection .button.primary{width:100%}}
 @media(prefers-reduced-motion:reduce){.booking-slots .booking-slot,.booking-list-row{transition:none}.booking-slots .booking-slot:not(:disabled):hover{transform:none}.booking-hero-mark{transform:none}}
+
+/* A closed schedule is a useful destination, not a disabled booking form. */
+.booking-expectations{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem 1.1rem;padding:.65rem .85rem;border:1px solid var(--line);background:var(--paper);border-radius:12px;color:var(--mut);font-size:.87rem}
+.booking-expectations>span{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.booking-expectations .ui-icon{flex:none;color:var(--brand)}
+.booking-availability-state{justify-items:center;text-align:center;gap:12px;padding:clamp(22px,4vw,38px);min-inline-size:0}
+.booking-state-icon{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--tint);color:var(--brand);border:1px solid var(--line)}
+.booking-availability-state h2{font-size:clamp(1.2rem,2vw,1.5rem);overflow-wrap:anywhere}
+.booking-availability-state>p{max-inline-size:52ch;line-height:1.65;overflow-wrap:anywhere}
+.booking-state-actions{justify-content:center;margin-block-start:4px}
+.booking-state-actions>.button{justify-content:center}
+.booking-help{gap:12px 20px;padding:18px 20px;align-items:center}
+.booking-help>.stack{flex:1 1 280px;gap:5px}
+.booking-help h2{font-size:1.05rem}
+.booking-help>.row{flex-wrap:wrap}
+.booking-week-nav>span{text-align:center;overflow-wrap:anywhere}
+.booking-days .button .small{font-size:.72rem}
+@media(max-width:540px){.booking-state-actions,.booking-state-actions>.button{width:100%}.booking-expectations{gap:8px 16px}.booking-help{padding:14px}.booking-week-nav>span{order:-1;width:100%}.booking-week-nav>.button{flex:1 1 auto}}

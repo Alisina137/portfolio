@@ -3,6 +3,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
 import {Icon,Field,Panel,TextAreaField,SelectField,Button,Status,useOptionalPublicSnapshot} from '@/components/core';
+import {hydratedControl} from '@/components/core/hydration-control';
 import {servicesPublicSchema} from '@/lib/shared/phase2/a';
 import {contactSubmissionSchema} from '@/lib/shared/phase4/contacts';
 import type {Locale} from '@/lib/shared/i18n';
@@ -35,7 +36,7 @@ export function ContactForm({locale,related}:{locale:Locale;related?:Related}){
  <Field name="subject" label={t.subject} value={form.subject} maxLength={120} onChange={e=>set('subject',e.target.value)} required error={fields.subject}/>
  <TextAreaField name="message" label={t.message} value={form.message} rows={6} maxLength={2000} onChange={e=>set('message',e.target.value)} required error={fields.message} description={form.message.length+' / 2000'}/>
  <SelectField name="related" label={t.related} value={form.related} onChange={e=>{set('related',e.target.value);setNotice('')}} error={fields.related}><option value="">{t.none}</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</SelectField>
- <div className="contact-honeypot" aria-hidden="true"><label>Website<input name="website" value={form.website} onChange={e=>set('website',e.target.value)} tabIndex={-1} autoComplete="off"/></label></div>
+ <div className="contact-honeypot" aria-hidden="true"><label>Website<input data-portfolio-hydration-control="true" ref={hydratedControl} name="website" value={form.website} onChange={e=>set('website',e.target.value)} tabIndex={-1} autoComplete="off"/></label></div>
  <div className="contact-privacy-note"><span className="contact-lock"><LockIcon/></span><p className="small muted">{t.privacy} <Link href={'/'+locale+'/privacy'}>{t.policy}</Link></p></div>{notice&&<Status tone="warning">{notice}</Status>}{error&&<Status tone="error">{error}</Status>}
  <div className="row"><Button icon="contact" type="submit" variant="primary" disabled={busy||unavailable}>{busy?t.busy:t.send}</Button></div></form></>}</Panel>
 }

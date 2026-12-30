@@ -23,14 +23,14 @@ try{
  async function contextFor({known=false,unknown=false,width=390}={}){
   const context=await browser.newContext({viewport:{width,height:860},reducedMotion:'no-preference'});
   await context.addInitScript(({known,unknown})=>{
-   const probe={injected:false,controlInjected:false,controlReady:[],ready:false,rootMarkers:[],unknownAtReady:null};
+   const probe={injected:false,controlInjected:false,controlReady:[],honeypotInjected:false,honeypotReady:[],ready:false,rootMarkers:[],unknownAtReady:null};
    window.__phase5HydrationProbe=probe;
    window.addEventListener('portfolio:document-hydrated',()=>{if(probe.ready)return;probe.ready=true;const root=document.documentElement;probe.rootMarkers=['suppresshydrationwarning','data-qb-installed'].map(k=>root.getAttribute(k));probe.unknownAtReady=root.getAttribute('data-test-unknown-mismatch')});
-   window.addEventListener('portfolio:control-hydrated',event=>{if(event.detail?.matches?.('.theme-select'))probe.controlReady.push(event.detail.getAttribute('data-has-listeners'))});
+   window.addEventListener('portfolio:control-hydrated',event=>{if(event.detail?.matches?.('.theme-select'))probe.controlReady.push(event.detail.getAttribute('data-has-listeners'));if(event.detail?.matches?.('.contact-honeypot input[name="website"]'))probe.honeypotReady.push({marker:event.detail.getAttribute('data-has-listeners'),injected:probe.honeypotInjected})});
    // An extension may mark both a streaming fallback and the final SSR shell.
-   // Mark each native theme control once; never create an attribute tug-of-war.
+   // Mark the theme control and the exact contact honeypot once, like the reported extension.
    const marked=new WeakSet();
-   function injectControls(){for(const node of document.querySelectorAll('.theme-select')){if(marked.has(node))continue;marked.add(node);node.setAttribute('data-has-listeners','true');probe.controlInjected=true}}
+   function injectControls(){for(const node of document.querySelectorAll('.theme-select,.contact-honeypot input[name="website"]')){if(marked.has(node))continue;marked.add(node);node.setAttribute('data-has-listeners','true');if(node.matches('.theme-select'))probe.controlInjected=true;else probe.honeypotInjected=true}}
    if(known){injectControls();const controlObserver=new MutationObserver(injectControls);controlObserver.observe(document,{childList:true,subtree:true});window.addEventListener('pagehide',()=>controlObserver.disconnect(),{once:true})}
    function inject(){const root=document.documentElement;if(!root)return false;if(known){root.setAttribute('suppresshydrationwarning','true');root.setAttribute('data-qb-installed','true')}if(unknown)root.setAttribute('data-test-unknown-mismatch','visible');probe.injected=true;return true;}
    if(!inject()){const observer=new MutationObserver(()=>{if(inject())observer.disconnect()});observer.observe(document,{childList:true,subtree:true})}
@@ -50,6 +50,12 @@ try{
   await page.waitForFunction(()=>document.documentElement.getAttribute('data-qb-installed')==='true'&&document.documentElement.getAttribute('suppresshydrationwarning')==='true');
   const html=page.locator('html');assert.equal(await html.getAttribute('lang'),locale);assert.equal(await html.getAttribute('dir'),locale==='fa'?'rtl':'ltr');assert.equal(await html.getAttribute('data-panel'),'public');assert.equal(await html.getAttribute('data-scroll-behavior'),'smooth');
   const theme=page.getByRole('combobox',{name:locale==='fa'?'پوسته':'Theme',exact:true});await page.waitForFunction(()=>window.__phase5HydrationProbe.controlReady.length>0);assert.ok(await page.evaluate(()=>window.__phase5HydrationProbe.controlInjected));assert.equal(await page.evaluate(()=>window.__phase5HydrationProbe.controlReady[0]),null);await page.waitForFunction(()=>document.querySelector('.theme-select')?.getAttribute('data-has-listeners')==='true');await verifyNativeSelectFocus(page,theme);
+  // The hidden anti-spam field must hydrate without the extension attribute, then receive it back.
+  await page.locator('.contact-honeypot input[name="website"]').waitFor({state:'attached'});
+  await page.waitForFunction(()=>window.__phase5HydrationProbe.honeypotReady.length>0);
+  assert.deepEqual(await page.evaluate(()=>window.__phase5HydrationProbe.honeypotReady[0]),{marker:null,injected:true});
+  await page.waitForFunction(()=>document.querySelector('.contact-honeypot input[name="website"]')?.getAttribute('data-has-listeners')==='true');
+  assert.equal(await page.locator('.contact-honeypot input[name="website"]').inputValue(),'');
   await theme.selectOption('dark');assert.equal(await html.getAttribute('data-theme'),'dark');
   assert.ok(await page.locator('.theme-control [data-icon=moon]').count());
   const menu=page.locator('.mobile-menu-button');assert.ok(await menu.locator('[data-icon=menu]').count());await menu.click();assert.ok(await menu.locator('[data-icon=close]').count());
