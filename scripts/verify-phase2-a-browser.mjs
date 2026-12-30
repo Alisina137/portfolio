@@ -79,14 +79,16 @@ try{
  await fillPair(dialog,'Qualification / field','Synthetic degree','مدرک آزمایشی');await fillPair(dialog,'Institution','Synthetic university','پوهنتون آزمایشی');await fillPair(dialog,'Summary','Synthetic degree summary','شرح تحصیلات آزمایشی');await dialog.getByLabel('Start date').fill('2019-01-01');await dialog.getByLabel('End date').fill('2023-01-01');await saved(dialog);
  async function verifyExperienceGrid(target,selector,twoColumns){
   const grid=target.locator(selector),cards=grid.locator(':scope > .panel');await cards.nth(1).waitFor();
+  // Wait for the selected React preview state and browser layout to settle, not merely for pre-existing cards.
+  await target.waitForFunction(({selector,twoColumns})=>{const grid=document.querySelector(selector);if(!grid)return false;const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;return columns===(twoColumns?2:1)},{selector,twoColumns},{timeout:5000});
   const positions=await cards.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width}}));
-  assert.equal(positions.length,2);assert.equal(Math.abs(positions[0].y-positions[1].y)<2,twoColumns);
+  assert.equal(positions.length,2);assert.equal(Math.abs(positions[0].y-positions[1].y)<2,twoColumns,JSON.stringify({selector,twoColumns,positions}));
   if(twoColumns)assert.ok(Math.abs(positions[0].x-positions[1].x)>100);else assert.ok(Math.abs(positions[0].x-positions[1].x)<2);
   assert.ok(await target.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  }
  await page.getByRole('button',{name:'Private preview',exact:true}).click();await page.getByLabel('Preview viewport').selectOption('desktop');
- await verifyExperienceGrid(page,'.editorial-preview .experience-card-grid',true);
- await page.getByLabel('Preview viewport').selectOption('phone');await verifyExperienceGrid(page,'.editorial-preview .experience-card-grid',false);
+ await verifyExperienceGrid(page,'.editorial-preview[data-preview-viewport=desktop] .experience-card-grid',true);
+ await page.getByLabel('Preview viewport').selectOption('phone');await verifyExperienceGrid(page,'.editorial-preview[data-preview-viewport=phone] .experience-card-grid',false);
  await page.getByRole('button',{name:'Back to editing'}).click();
  await publishSection();assert.equal(await visiblePublicText('Synthetic engineer'),true);
  for(const locale of ['en','fa']){
