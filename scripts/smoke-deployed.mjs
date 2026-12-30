@@ -12,8 +12,9 @@ const noindex = res => /\bnoindex\b/i.test(res.headers.get('x-robots-tag') ?? ''
 export async function verifyRebuiltPortfolio({origin,allowLoopback=false,allowEmptyWork=false,fixture=false,requireFixtureMedia=false}){
  const base = new URL(origin);
  assert.equal(base.origin,origin,'Supply exact origin (no path, query or credentials)');
- assert.ok(base.protocol==='https:'||(allowLoopback&&base.protocol==='http:'&&base.hostname==='127.0.0.1'),'Hosted verification requires HTTPS');
- assert.ok(!fixture||allowLoopback,'Fixture exemptions are restricted to isolated loopback builds');
+ const isolatedLoopback=allowLoopback&&base.protocol==='http:'&&['127.0.0.1','localhost'].includes(base.hostname)&&!!base.port;
+ assert.ok(base.protocol==='https:'||isolatedLoopback,'Hosted verification requires HTTPS');
+ assert.ok(!fixture||isolatedLoopback,'Fixture exemptions are restricted to isolated loopback builds');
  const req = async path => {
   const target=new URL(path,base);
   assert.equal(target.origin,base.origin,'Only same-origin endpoints are tested');
