@@ -12,3 +12,18 @@ export function productionArchiveReady(env:Env=process.env){
  if(!media||!branch||media===branch||['br-hidden-grass-bg1ah5xn'].includes(branch)||['br-hidden-grass-bg1ah5xn'].includes(media)||!/^br-[a-z0-9-]+$/.test(branch)||!/^br-[a-z0-9-]+$/.test(media)||env.PORTFOLIO_NEON_BACKUP_STORAGE_BUCKET!=='portfolio-encrypted-backups'||!region||!endpoint||!env.PORTFOLIO_NEON_BACKUP_STORAGE_ACCESS_KEY||!env.PORTFOLIO_NEON_BACKUP_STORAGE_SECRET_KEY)return false;
  try{const url=new URL(endpoint);return url.protocol==='https:'&&!url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&url.pathname==='/'&&url.hostname.startsWith(branch+'.storage.')&&url.hostname.endsWith('.'+region+'.aws.neon.tech')}catch{return false}
 }
+
+/** Owner-only notification. No guest data, capability, record identifier or caller-controlled URL. */
+export function contactOwnerNotice(origin:string,recipient:string){
+ if(!singleMailbox(recipient))return null;
+ try{const u=new URL(origin);if(u.origin!==origin||(!['https:','http:'].includes(u.protocol)))return null;}catch{return null;}
+ const link=origin+'/admin/messages';
+ return {purpose:'contact_notification' as const,recipient:recipient.toLowerCase(),link,locale:'en' as const,subject:'New verified portfolio message',text:'A verified contact message was received. Sign in to your private portfolio admin inbox to read it. If you are signed out, sign in and reopen this link.\n\n'+link};
+}
+/** Reconstruct fixed content, never deliver payload text or a different destination. */
+export function approvedContactOwnerNotice(value:unknown,origin:string,expectedRecipient:string|undefined){
+ if(!expectedRecipient||!value||typeof value!=='object')return null;
+ const expected=contactOwnerNotice(origin,expectedRecipient);if(!expected)return null;
+ const p=value as {purpose?:unknown;recipient?:unknown;link?:unknown};
+ return p.purpose===expected.purpose&&p.recipient===expected.recipient&&p.link===expected.link?expected:null;
+}
