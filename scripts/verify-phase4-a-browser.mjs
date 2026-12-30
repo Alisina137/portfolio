@@ -33,12 +33,47 @@ try{
  await page.getByLabel('Email').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.waitForURL(/\/admin\/sign-in\/mfa/);await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify',exact:true}).click();await page.waitForURL(origin+'/admin');
  async function identity(){const challenge=page.getByRole('dialog',{name:'Confirm your identity'});await challenge.getByLabel('Password').fill(password);await challenge.getByLabel('Authenticator code').fill(await nextCode());await challenge.getByRole('button',{name:'Verify identity'}).click()}
  await mkdir('card-layout-evidence',{recursive:true});
- await guest.goto(origin+'/en/book',{waitUntil:'networkidle'});await guest.getByText('Consultations are currently unavailable',{exact:true}).waitFor();
+
+ // Reproduce the owner's closed-schedule screenshot and actual current-route contrast.
+ async function verifyBookingContrast(link){
+  await link.waitFor({state:'visible'});
+  assert.equal(await link.getAttribute('aria-current'),'page');
+  async function contrast(){
+   const ratio=await link.evaluate(el=>{
+    const st=getComputedStyle(el),ctx=document.createElement('canvas').getContext('2d');
+    const luminance=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);const [r,g,b,a]=ctx.getImageData(0,0,1,1).data;if(a!==255)throw Error('Unexpected transparent booking CTA color: '+color);return [r,g,b].map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0)};
+    const fg=luminance(st.color),bg=luminance(st.backgroundColor);return {ratio:(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05),foreground:st.color,background:st.backgroundColor};
+   });
+   assert.ok(ratio.ratio>=4.5,JSON.stringify(ratio));
+  }
+  await contrast();await link.hover();await contrast();await guest.mouse.down();try{await contrast()}finally{await guest.mouse.move(8,Math.max(10,(await guest.viewportSize()).height-8));await guest.mouse.up()}
+ }
+ for(const locale of ['en','fa']){
+  for(const width of [390,1440]){
+   await guest.setViewportSize({width,height:900});await guest.goto(origin+'/'+locale+'/book',{waitUntil:'networkidle'});
+   const closed=guest.locator('[data-booking-state="closed"]');await closed.waitFor();
+   assert.equal(await guest.locator('.booking-mode-switch,.booking-selection,.booking-steps,.booking-week-nav').count(),0);
+   assert.equal(await closed.locator('a').getAttribute('href'),'/'+locale+'#contact');
+   assert.equal(await guest.locator('.booking-help a').first().getAttribute('href'),'/'+locale+'/book/link');
+   for(const theme of ['light','dark']){
+    await guest.locator('.theme-select').selectOption(theme);
+    await guest.waitForFunction(theme=>document.documentElement.dataset.theme===theme,theme);
+    if(width===390){if(await guest.locator('.mobile-menu-button').getAttribute('aria-expanded')!=='true')await guest.locator('.mobile-menu-button').click();}
+    const link=guest.locator(width===390?'.mobile-public-nav .booking-header-cta':'.site-nav .booking-header-cta');
+    await verifyBookingContrast(link);
+    }
+   assert.ok(await guest.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   await guest.screenshot({path:'card-layout-evidence/phase4-closed-'+locale+'-'+width+'.png',fullPage:true});
+  }
+ }
+ await guest.setViewportSize({width:390,height:844});
+ await guest.goto(origin+'/en/book',{waitUntil:'networkidle'});await guest.locator('[data-booking-state="closed"]').waitFor();
+
  await page.goto(origin+'/admin/consultations/availability',{waitUntil:'networkidle'});await page.getByLabel('Open consultations',{exact:false}).check();
  for(let i=0;i<7;i++)await page.locator('[data-weekday="'+i+'"]').getByRole('button',{name:'Add window'}).click();
  await page.getByRole('button',{name:'Review & save'}).click();await page.getByRole('dialog',{name:'Review availability changes'}).getByRole('button',{name:'Confirm identity & continue'}).click();await identity();await page.getByText('Availability saved. Existing reservations remain protected.').waitFor();
  await page.screenshot({path:'card-layout-evidence/phase4-availability-en.png',fullPage:true});
- await guest.goto(origin+'/en/book',{waitUntil:'networkidle'});const date=addDate(kabulDate(new Date()),3);await guest.locator('[data-date="'+date+'"]').click();
+ await guest.getByRole('button',{name:'Check availability again'}).click();await guest.locator('[data-booking-state="open"]').waitFor();await guest.locator('.booking-slot').first().waitFor();assert.equal(await guest.getByRole('button',{name:'Continue',exact:true}).isDisabled(),true);const date=addDate(kabulDate(new Date()),3);await guest.locator('[data-date="'+date+'"]').click();
  await guest.locator('.booking-slot').first().click();await guest.getByRole('button',{name:'Continue',exact:true}).click();
  await guest.getByLabel('Full name').fill('Synthetic Booking Visitor');await guest.getByLabel('Email',{exact:false}).fill('booking-browser-guest@test.invalid');await guest.getByLabel('Phone',{exact:false}).fill('+93701234567');await guest.getByLabel('Company / organization (or Individual)').fill('Individual');await guest.getByLabel('Short purpose').fill('Synthetic local appointment');await guest.getByLabel('I acknowledge',{exact:false}).check();
  await guest.getByRole('button',{name:'Send verification email'}).click();await guest.getByRole('heading',{name:'Check your email'}).waitFor();
