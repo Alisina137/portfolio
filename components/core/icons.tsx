@@ -53,6 +53,7 @@ const shapes={
  lock:<><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></>,
  sun:<><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2m0 15v2m-10-9.5h2m15 0h2m-16-7 1.5 1.5m11.5 11.5 1.5 1.5m0-14.5-1.5 1.5M6.5 17.5 5 19"/></>,
  moon:<path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5 9 9 0 1 0 20.5 14.5Z"/>,
+ smartphone:<><rect x="6" y="2.5" width="12" height="19" rx="2.3"/><path d="M10 5h4m-3.5 14h3"/></>,
  monitor:<><rect x="3" y="4.5" width="18" height="13" rx="2"/><path d="M12 17.5V21m-4 0h8"/></>,
  image:<><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 16 5-5 5 5 3-3 5 5"/><circle cx="15" cy="8" r="1.5"/></>,
  import:<><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></>,

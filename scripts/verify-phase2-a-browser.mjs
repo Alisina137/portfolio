@@ -74,12 +74,56 @@ try{
  await page.goto(origin+'/admin/content/experience',{waitUntil:'networkidle'});await page.getByRole('button',{name:'Add experience',exact:true}).first().click();dialog=page.getByRole('dialog',{name:'Add / Edit experience'});
  await fillPair(dialog,'Role / title','Synthetic engineer','مهندس آزمایشی');await fillPair(dialog,'Organization','Synthetic organization','سازمان آزمایشی');await fillPair(dialog,'Summary','Synthetic experience summary','شرح تجربه آزمایشی');await dialog.getByLabel('Start date').fill('2024-01-01');await dialog.getByLabel('Current role / study').check();
  await dialog.getByRole('button',{name:'Choose related skills',exact:true}).click();let relations=page.getByRole('dialog',{name:'Select related skill'});await relations.getByLabel(/Synthetic TypeScript skill/).check();await relations.getByRole('button',{name:'Apply selection'}).click();await relations.waitFor({state:'hidden'});
- await saved(dialog);await publishSection();assert.equal(await visiblePublicText('Synthetic engineer'),true);
+ await saved(dialog);
+ await page.getByRole('button',{name:'Add education',exact:true}).click();dialog=page.getByRole('dialog',{name:'Add / Edit education'});
+ await fillPair(dialog,'Qualification / field','Synthetic degree','مدرک آزمایشی');await fillPair(dialog,'Institution','Synthetic university','پوهنتون آزمایشی');await fillPair(dialog,'Summary','Synthetic degree summary','شرح تحصیلات آزمایشی');await dialog.getByLabel('Start date').fill('2019-01-01');await dialog.getByLabel('End date').fill('2023-01-01');await saved(dialog);
+ async function verifyExperienceGrid(target,selector,twoColumns){
+  const grid=target.locator(selector),cards=grid.locator(':scope > .panel');await cards.nth(1).waitFor();
+  // Wait for the selected React preview state and browser layout to settle, not merely for pre-existing cards.
+  await target.waitForFunction(({selector,twoColumns})=>{const grid=document.querySelector(selector);if(!grid)return false;const columns=getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;return columns===(twoColumns?2:1)},{selector,twoColumns},{timeout:5000});
+  const positions=await cards.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width}}));
+  assert.equal(positions.length,2);assert.equal(Math.abs(positions[0].y-positions[1].y)<2,twoColumns,JSON.stringify({selector,twoColumns,positions}));
+  if(twoColumns)assert.ok(Math.abs(positions[0].x-positions[1].x)>100);else assert.ok(Math.abs(positions[0].x-positions[1].x)<2);
+  assert.ok(await target.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ }
+ await page.getByRole('button',{name:'Private preview',exact:true}).click();await page.getByLabel('Preview viewport').selectOption('desktop');
+ await verifyExperienceGrid(page,'.editorial-preview[data-preview-viewport=desktop] .experience-card-grid',true);
+ await page.getByLabel('Preview viewport').selectOption('phone');await verifyExperienceGrid(page,'.editorial-preview[data-preview-viewport=phone] .experience-card-grid',false);
+ await page.getByRole('button',{name:'Back to editing'}).click();
+ await publishSection();assert.equal(await visiblePublicText('Synthetic engineer'),true);
+ for(const locale of ['en','fa']){
+  await publicPage.setViewportSize({width:1440,height:900});await publicPage.goto(origin+'/'+locale,{waitUntil:'networkidle'});await verifyExperienceGrid(publicPage,'#experience .experience-card-grid',true);
+  await publicPage.setViewportSize({width:390,height:844});await verifyExperienceGrid(publicPage,'#experience .experience-card-grid',false);
+ }
+ console.log('Experience public and private preview: two desktop columns, one phone column, English and Dari passed.');
  console.log('Phase 2 A: accurate current experience, eligible skill relation, bilingual review and publication passed.');
  await page.goto(origin+'/admin/content/services',{waitUntil:'networkidle'});await page.getByRole('button',{name:'Add service',exact:true}).first().click();dialog=page.getByRole('dialog',{name:'Add / Edit service'});
  await fillPair(dialog,'Service title','Synthetic web service','خدمت وب آزمایشی');await fillPair(dialog,'Summary','Synthetic service scope','دامنه خدمت آزمایشی');await dialog.getByRole('button',{name:'Add deliverable',exact:true}).click();await fillPair(dialog,'Deliverable 1','Reviewed output','خروجی بررسی شده');
  await dialog.getByRole('button',{name:'Choose related skills',exact:true}).click();relations=page.getByRole('dialog',{name:'Select related skill'});await relations.getByLabel(/Synthetic TypeScript skill/).check();await relations.getByRole('button',{name:'Apply selection'}).click();await relations.waitFor({state:'hidden'});await saved(dialog);
- assert.equal(await visiblePublicText('Synthetic web service'),false);await publishSection();assert.equal(await visiblePublicText('Synthetic web service'),true);
+ assert.equal(await visiblePublicText('Synthetic web service'),false);
+ // Seed four additional truthful synthetic service draft entries via the owner's normal API.
+ // Five long service cards was the reported narrow-column regression.
+ await page.evaluate(async()=>{
+  const endpoint='/api/admin/sections/services',response=await fetch(endpoint,{cache:'no-store'}),state=(await response.json()).data;
+  const content=structuredClone(state.draft.content);
+  for(const [title,fa] of [['Mobile App Development','توسعه موبایل'],['Business Management Systems','سیستم‌های مدیریت کسب‌وکار'],['Backend & Database Development','توسعه بک‌اند'],['UI/UX Improvement','بهبود رابط کاربری']]){
+   content.items.push({id:crypto.randomUUID(),visible:true,archived:false,updatedAt:new Date().toISOString(),title:{en:title,fa},summary:{en:'A synthetic service with enough text to verify comfortable and responsive reading widths.',fa:'توضیح آزمایشی برای بررسی عرض صفحه و خوانایی.'},deliverables:[{en:'Synthetic reviewed deliverable',fa:'خروجی آزمایشی'}],clientContext:{en:'Synthetic client context',fa:'زمینه آزمایشی'},relatedSkillIds:[]});
+  }
+  const saved=await fetch(endpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:state.version,content})});
+  if(!saved.ok)throw Error('Five service fixture draft save failed');
+ });
+ await page.reload({waitUntil:'networkidle'});await publishSection();assert.equal(await visiblePublicText('Synthetic web service'),true);
+ for(const locale of ['en','fa']){
+  await publicPage.setViewportSize({width:1440,height:900});await publicPage.goto(origin+'/'+locale,{waitUntil:'networkidle'});
+  const cards=publicPage.locator('#services .public-service-grid>.public-service-card');await cards.nth(4).waitFor();
+  assert.equal(await cards.count(),5);
+  const dimensions=await cards.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}}));
+  assert.ok(Math.abs(dimensions[0].y-dimensions[1].y)<2&&dimensions[2].y>dimensions[0].y&&dimensions[0].w>400);
+  assert.equal(new Set(await cards.locator('.public-service-icon svg').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-icon')))).size,5);
+  for(let index=0;index<5;index++){const card=cards.nth(index);const id=(await card.getAttribute('id')).slice('service-'.length);assert.equal(await card.locator('.public-service-actions a').first().getAttribute('href'),'/'+locale+'/book?service='+id);assert.equal(await card.locator('.public-service-action').getAttribute('href'),'/'+locale+'?contactService='+id+'#contact');}
+  await publicPage.setViewportSize({width:390,height:844});const mobile=await cards.evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y}}));assert.ok(mobile.every((r,i)=>i===0||Math.abs(r.x-mobile[i-1].x)<2&&r.y>mobile[i-1].y));assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ }
+ console.log('Services five-card regression: two desktop columns, phone stack, distinct icons and both locale-specific actions passed.');
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'card-layout-evidence/phase2-services-mobile.png',fullPage:true});
  const denied=await publicPage.request.get(origin+'/api/admin/sections/skills');assert.equal(denied.status(),401);
  await publicPage.goto(origin+'/fa',{waitUntil:'networkidle'});assert.equal(await publicPage.locator('html').getAttribute('dir'),'rtl');assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await publicPage.screenshot({path:'card-layout-evidence/phase2-public-dari.png',fullPage:true});

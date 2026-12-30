@@ -211,3 +211,14 @@ dialog.core-dialog::backdrop{background:rgba(10,25,45,.55)}
 @media(prefers-reduced-motion:reduce){.button:hover:not(:disabled),.button:active:not(:disabled),.button:focus-visible{transform:none!important;transition-duration:0.001ms!important}}
 .theme-control>.theme-current-icon,.theme-control>.theme-chevron{inline-size:15px;block-size:15px}
 .nav-menu-icon.ui-icon{inline-size:24px;block-size:24px}
+
+/* Experience and education: the same two-column cards in the public page and private preview. */
+.experience-card-region{container-type:inline-size;min-inline-size:0}
+.experience-card-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch;min-inline-size:0}
+.experience-card-grid>.panel{min-inline-size:0;overflow-wrap:anywhere;align-content:start}
+.experience-card-grid>.panel .row>strong,.experience-card-grid>.panel .row>h3{min-inline-size:0;overflow-wrap:anywhere}
+.experience-card-preview>.stack>p{white-space:pre-wrap}
+.experience-card-preview ul{margin-block:0;padding-inline-start:1.25rem}
+@container (min-width:720px){.experience-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The private preview's simulated phone viewport must remain single-column, even on a wide host. */
+.editorial-preview[data-preview-viewport=phone] .experience-card-grid{grid-template-columns:minmax(0,1fr)}
