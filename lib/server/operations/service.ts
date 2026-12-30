@@ -44,9 +44,9 @@ export async function persistHealth(checks:Check[]){
 async function outboxCounts(){
  const rows=(await getPool().query<{queued:number;accepted:number;gmail:number;failed:number}>(`SELECT
   ((SELECT count(*) FROM portfolio.email_outbox WHERE state='queued')+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='queued'))::int queued,
-  ((SELECT count(*) FROM portfolio.email_outbox WHERE state='accepted')+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='local'))::int accepted,
-  (SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='gmail')::int gmail,
-  ((SELECT count(*) FROM portfolio.email_outbox WHERE state IN ('failed','unknown'))+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='unknown' OR (state='failed' AND disposition='provider_failed')))::int failed`)).rows[0];
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state='accepted' AND NOT $1::boolean)+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='local'))::int accepted,
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state='accepted' AND $1::boolean)+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='accepted' AND disposition='gmail'))::int gmail,
+  ((SELECT count(*) FROM portfolio.email_outbox WHERE state IN ('failed','unknown'))+(SELECT count(*) FROM portfolio.communication_outbox WHERE state='unknown' OR (state='failed' AND disposition='provider_failed')))::int failed`,[runtimeEnvironment()==='production'])).rows[0];
  return rows;
 }
 async function checkLocalAI():Promise<Check>{

@@ -1,4 +1,6 @@
-# Portfolio — Render deployment transition (SDW v10)
+# Portfolio — historical Render deployment transition (SDW v10)
+
+**Historical reference only:** the portfolio rebuild uses a dedicated production Neon database and Code 7 release gates. Render automatic deployment is OFF. See [Production preparation](PRODUCTION-PREPARATION.md) for the current launch workflow.
 
 ## Target
 
