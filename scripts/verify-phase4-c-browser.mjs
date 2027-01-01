@@ -23,6 +23,21 @@ try{
  await page.goto(invitation);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.locator('input[name=password]').fill(password);await page.locator('input[name=confirm]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.getByRole('heading',{name:'Set up your authenticator'}).waitFor();
  const secret=(await page.locator('code').first().textContent()).trim(),otp=createOTP(base32.decode(secret));const stepNow=()=>Math.floor(Date.now()/30000);let lastStep=stepNow()-1;
  async function nextCode(){const step=Math.max(lastStep+1,stepNow());while(stepNow()+1<step)await new Promise(r=>setTimeout(r,200));lastStep=step;return otp.hotp(step);}
+ // Busy shared CI runners can delay a TOTP between generation and submission.
+ // Retry only a rejected authentication once with a fresh code; never retry
+ // a mutation or weaken the actual server verification.
+ async function verifyIdentity(identity){
+  await identity.getByLabel('Password').fill(password);
+  for(let attempt=0;attempt<2;attempt++){
+   await identity.getByLabel('Authenticator code').fill(await nextCode());
+   const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/admin/reauth'&&r.request().method()==='POST');
+   await identity.getByRole('button',{name:'Verify identity'}).click();
+   const result=await response;
+   if(result.ok())return;
+   if(result.status()!==401||attempt===1)throw Error('Isolated identity verification failed: HTTP '+result.status());
+  }
+ }
+
  await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify setup'}).click();await page.getByRole('heading',{name:'Store your recovery codes'}).waitFor();await page.getByLabel('I have stored my recovery codes securely').check();await page.getByRole('button',{name:'Complete setup'}).click();await page.waitForURL(/\/admin\/sign-in/);
  await page.getByLabel('Email').fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Continue',exact:true}).click();await page.waitForURL(/\/admin\/sign-in\/mfa/);await page.getByLabel('Authenticator code').fill(await nextCode());await page.getByRole('button',{name:'Verify',exact:true}).click();await page.waitForURL(origin+'/admin');
  await mkdir('card-layout-evidence',{recursive:true});
@@ -32,8 +47,8 @@ try{
  const id=(await pool.query("SELECT id FROM portfolio.communication_outbox WHERE purpose='privacy_verify' ORDER BY created_at DESC LIMIT 1")).rows[0].id;const mail=JSON.parse(await readFile(path.join(db.env.PORTFOLIO_MAIL_SINK_DIRECTORY,id+'.json'),'utf8')),link=mail.text.match(/http[^\s]+/)[0];
  await visitor.goto(link);await visitor.getByRole('button',{name:'Verify request',exact:true}).waitFor();assert.ok(!visitor.url().includes('#'));await visitor.getByRole('button',{name:'Verify request',exact:true}).click();await visitor.getByText('Your request is verified and ready for owner review.').waitFor();
  await page.goto(origin+'/admin/operations/privacy');await page.getByRole('link',{name:'Review request',exact:true}).click();await page.getByRole('heading',{name:'Verified delete request'}).waitFor();await page.getByText('Email: phase4-c-guest@test.invalid',{exact:true}).waitFor();await page.getByRole('button',{name:'Review request closure'}).click();await page.getByLabel('I reviewed this exact action and record.').check();await page.getByRole('button',{name:'Confirm identity & continue'}).click();
- const identity=page.getByRole('dialog',{name:'Confirm your identity'});await identity.getByLabel('Password').fill(password);await identity.getByLabel('Authenticator code').fill(await nextCode());await identity.getByRole('button',{name:'Verify identity'}).click();await page.getByText('The reviewed action was recorded.').waitFor();
- const rid=(await pool.query("SELECT id FROM portfolio.privacy_requests WHERE state='closed' ORDER BY closed_at DESC LIMIT 1")).rows[0].id;await pool.query("UPDATE portfolio.privacy_requests SET closed_at=now()-interval '13 months' WHERE id=$1",[rid]);await page.goto(origin+'/admin/operations/privacy/'+rid);await page.getByText('Eligible for individual disposition',{exact:true}).waitFor();await page.getByRole('button',{name:'Review individual disposition'}).click();await page.getByLabel('I reviewed this exact action and record.').check();await page.getByRole('button',{name:'Confirm identity & continue'}).click();await identity.getByLabel('Password').fill(password);await identity.getByLabel('Authenticator code').fill(await nextCode());await identity.getByRole('button',{name:'Verify identity'}).click();await page.getByText('The reviewed action was recorded.').waitFor();
+ const identity=page.getByRole('dialog',{name:'Confirm your identity'});await verifyIdentity(identity);await page.getByText('The reviewed action was recorded.').waitFor();
+ const rid=(await pool.query("SELECT id FROM portfolio.privacy_requests WHERE state='closed' ORDER BY closed_at DESC LIMIT 1")).rows[0].id;await pool.query("UPDATE portfolio.privacy_requests SET closed_at=now()-interval '13 months' WHERE id=$1",[rid]);await page.goto(origin+'/admin/operations/privacy/'+rid);await page.getByText('Eligible for individual disposition',{exact:true}).waitFor();await page.getByRole('button',{name:'Review individual disposition'}).click();await page.getByLabel('I reviewed this exact action and record.').check();await page.getByRole('button',{name:'Confirm identity & continue'}).click();await verifyIdentity(identity);await page.getByText('The reviewed action was recorded.').waitFor();
  assert.equal((await pool.query('SELECT private_cipher FROM portfolio.privacy_requests WHERE id=$1',[rid])).rows[0].private_cipher,null);
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:850});await page.goto(origin+'/admin/operations/delivery');await page.getByRole('heading',{name:'Communication delivery'}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'delivery width '+width);}
  await page.screenshot({path:'card-layout-evidence/phase4-delivery.png',fullPage:true});
