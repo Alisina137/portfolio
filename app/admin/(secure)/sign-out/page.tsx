@@ -1,2 +1,2 @@
-import {SignOut} from '@/components/auth/settings';
-export default function Page(){return <SignOut/>;}
+import {SignOutPage} from '@/components/auth/signout-dialog';
+export default function Page(){return <SignOutPage/>;}

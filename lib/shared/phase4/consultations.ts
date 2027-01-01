@@ -84,6 +84,10 @@ export function setHourMode(windows:Window[],minute:number,mode:MeetingMode,enab
  }
  return out;
 }
+// Change one or both modes without changing any other hour.
+export function setHourModes(windows:Window[],minute:number,selected:readonly MeetingMode[],enabled:boolean):Window[]{
+ return selected.reduce((next,mode)=>setHourMode(next,minute,mode,enabled),windows);
+}
 export function hourModeEnabled(windows:Window[],minute:number,mode:MeetingMode){
  return windows.some(w=>w.start<=minute&&w.end>=minute+60&&w.modes.includes(mode));
 }

@@ -10,6 +10,7 @@ import {configuredOrigin,runtimeEnvironment} from '../config';
 import {ENTRY_COOKIE,SESSION_COOKIE,cookieToken,ownerFromHeaders,requireFreshOwner,requireOwner,unauth} from '../owner-auth';
 import {checkedEmail,checkedPassword,hashPassword,randomToken,digest,encrypt,decrypt,newFactor,otpUri,acceptedStep,newRecoveryCodes,recoveryDigest} from './crypto';
 import {checkBetterCredential} from './better';
+import {reauthModeForScope,reauthModeSchema,reauthPolicyScope,type ReauthMode,type ReauthPolicy} from '@/lib/shared/reauth-policy';
 type Body=Record<string,unknown>;
 type Purpose='invitation'|'activation'|'password'|'repair'|'reset'|'reset-link'|'email-link'|'fresh'|'replace-factor'|'rotate-codes';
 type Identity={id:string;email:string;auth_user_id:string|null;status:'invited'|'active'|'repair';epoch:number;version:number};
@@ -147,16 +148,46 @@ export async function ownerEntry(request:Request,action:string,input:unknown):Pr
  }
  throw new AppError('NOT_FOUND','page.notFound');
 }
+async function readReauthPolicy(tx:Pick<PoolClient,'query'>,ownerId:string):Promise<ReauthPolicy>{
+ const p=(await tx.query<{reauth_mode:ReauthMode;reauth_version:number}>('SELECT reauth_mode,reauth_version FROM portfolio.owner_profile WHERE owner_id=$1',[ownerId])).rows[0];
+ if(!p||!reauthModeSchema.safeParse(p.reauth_mode).success)throw fresh();
+ return {mode:p.reauth_mode,version:p.reauth_version};
+}
 export async function reauthenticate(request:Request,b:Body):Promise<Result>{
- const owner=await requireOwner(request);const exact=scope(b.scope),pass=password(b.password);
- await rate('reauth',owner.userId,5,900);const authId=await checkBetterCredential(owner.email,pass);
- if(!authId||authId!==owner.userId)throw invalid();
- const result=await withTransaction(async tx=>{const s=await ownerFromHeaders(request.headers,tx);const o=await identity(tx);if(!o||o.epoch!==owner.epoch||s.userId!==owner.userId||!(await activeFactor(tx,o,b.totp)))return null;
- const q=await createChallenge(tx,o,'fresh','ready',300,{sessionId:s.sessionId,scope:exact});const raw=randomToken();const rotated=await tx.query<{remembered:boolean;seconds:number}>("UPDATE portfolio.owner_session SET digest=$2 WHERE id=$1 RETURNING remembered,GREATEST(0,FLOOR(extract(epoch FROM expires_at-now())))::int AS seconds",[s.sessionId,digest('session',raw)]);await audit(tx,'auth.reauth','verified',o.id);return out({proof:q.token,expiresAt:new Date(Date.now()+300000).toISOString()},[session(raw,rotated.rows[0].remembered?rotated.rows[0].seconds:-1)]);});if(!result)throw invalid();return result;
+ const owner=await requireOwner(request),exact=scope(b.scope);
+ await rate('reauth',owner.userId,5,900);
+ const result=await withTransaction(async tx=>{
+  const s=await ownerFromHeaders(request.headers,tx),o=await identity(tx);
+  if(!o||o.id!==s.userId||o.epoch!==owner.epoch)return null;
+  const policy=await readReauthPolicy(tx,o.id),mode=reauthModeForScope(exact,policy.mode);
+  if(mode!=='mfa'){
+   const authId=await checkBetterCredential(s.email,password(b.password));
+   if(!authId||authId!==s.userId)return null;
+  }
+  if(mode!=='password'&&!(await activeFactor(tx,o,b.totp)))return null;
+  const q=await createChallenge(tx,o,'fresh','ready',300,{sessionId:s.sessionId,scope:exact});
+  const raw=randomToken();const rotated=await tx.query<{remembered:boolean;seconds:number}>("UPDATE portfolio.owner_session SET digest=$2 WHERE id=$1 RETURNING remembered,GREATEST(0,FLOOR(extract(epoch FROM expires_at-now())))::int AS seconds",[s.sessionId,digest('session',raw)]);
+  await audit(tx,'auth.reauth','verified',o.id);
+  return out({proof:q.token,expiresAt:new Date(Date.now()+300000).toISOString()},[session(raw,rotated.rows[0].remembered?rotated.rows[0].seconds:-1)]);
+ });if(!result)throw invalid();return result;
 }
 export async function ownerAdmin(request:Request,action:string,input:unknown):Promise<Result>{
  const b=object(input);
  if(action==='reauth')return reauthenticate(request,b);
+ if(action==='reauth-policy'){
+  const mode=reauthModeSchema.safeParse(b.mode),version=Number(b.version),proof=token(b.proof);
+  if(!mode.success||!Number.isInteger(version)||version<1)throw bad();
+  return withTransaction(async tx=>{
+   const owner=await requireFreshOwner(request,reauthPolicyScope(version,mode.data),proof,tx);
+   const current=await readReauthPolicy(tx,owner.userId);if(current.version!==version)throw conflict();
+   await tx.query('UPDATE portfolio.owner_profile SET reauth_mode=$2,reauth_version=reauth_version+1 WHERE owner_id=$1',[owner.userId,mode.data]);
+   // An approval issued under the old policy cannot survive a policy change.
+   await tx.query("UPDATE portfolio.owner_challenge SET consumed_at=now() WHERE owner_id=$1 AND purpose='fresh' AND consumed_at IS NULL",[owner.userId]);
+   await audit(tx,'auth.reauth_policy','updated',owner.userId,true);
+   return out({mode:mode.data,version:version+1});
+  });
+ }
+
  if(action==='logout'){const s=await requireOwner(request);await withTransaction(async tx=>{await tx.query('UPDATE portfolio.owner_session SET revoked_at=now() WHERE id=$1 AND owner_id=$2',[s.sessionId,s.userId]);await audit(tx,'auth.logout','completed',s.userId);});return out({next:'/admin/sign-in'},[session('',0),entry('',0)]);}
  if(action==='profile'||action==='profile-avatar'){
  const current=await requireOwner(request);const n=action==='profile'?nameField(b.name):null,v=Number(b.version);if(!Number.isInteger(v))throw bad();if(current.version!==v)throw conflict();
@@ -214,6 +245,7 @@ export async function ownerAdmin(request:Request,action:string,input:unknown):Pr
  });
 }
 export async function adminInfo(request:Request,action:string){const s=action==='me'?await ownerFromHeaders(request.headers,undefined,false):await requireOwner(request);
+ if(action==='reauth-policy')return readReauthPolicy(getPool(),s.userId);
  if(action==='me'||action==='profile')return {userId:s.userId,email:s.email,name:s.name,avatarPath:s.avatarPath,version:s.version,sessionScope:s.sessionScope};
  if(action==='security'||action==='recovery'){const r=await getPool().query('SELECT o.version,f.verified_at,(SELECT count(*)::integer FROM portfolio.owner_recovery_code rc WHERE rc.owner_id=o.id AND pending_challenge IS NULL AND used_at IS NULL) AS remaining,(SELECT acknowledged_at FROM portfolio.owner_emergency WHERE owner_id=o.id) AS emergency_acknowledged FROM portfolio.owner_identity o JOIN portfolio.owner_factor f ON f.owner_id=o.id WHERE o.id=$1',[s.userId]);const pending=(await getPool().query<{pending_email_cipher:string;expires_at:Date}>("SELECT pending_email_cipher,expires_at FROM portfolio.owner_challenge WHERE owner_id=$1 AND purpose='email-link' AND consumed_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 1",[s.userId])).rows[0];return {...r.rows[0],mfa:true,pendingEmail:pending?decrypt('email:'+s.userId,pending.pending_email_cipher):null,pendingExpires:pending?.expires_at??null};}
  if(action==='sessions'){const r=await getPool().query('SELECT id,device_label,issued_at,last_activity,expires_at,remembered FROM portfolio.owner_session WHERE owner_id=$1 AND epoch=$2 AND revoked_at IS NULL AND expires_at>now() AND (remembered OR last_activity>now()-interval \'30 minutes\') ORDER BY last_activity DESC LIMIT 50',[s.userId,s.epoch]);return {sessionId:s.sessionId,sessions:r.rows};}

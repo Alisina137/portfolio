@@ -1,2 +1,2 @@
-import {SettingsIndex} from '@/components/auth/settings';
-export default function Page(){return <SettingsIndex/>;}
+import {redirect} from 'next/navigation';
+export default function Page(){redirect('/admin/settings/profile');}

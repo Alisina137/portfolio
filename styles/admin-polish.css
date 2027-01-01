@@ -205,3 +205,18 @@
 .admin-navigation .ui-icon{inline-size:18px;block-size:18px}
 .admin-private-mark .ui-icon,.admin-entry-overline .ui-icon{inline-size:17px;block-size:17px}
 .admin-account-trigger>.ui-icon{inline-size:14px;block-size:14px}
+
+/* Owner settings: compact tabs and actions, readable form width. */
+.admin-content .settings-nav{justify-content:flex-start;margin-block:10px 0}
+.admin-content .settings-profile-panel form{max-inline-size:700px;inline-size:100%}
+.admin-content :is(.settings-profile-panel,.settings-view .panel,.settings-policy-panel) > .button{
+ justify-self:start;align-self:flex-start;inline-size:auto;max-inline-size:100%
+}
+.admin-content .settings-policy-panel .field{max-inline-size:400px}
+.admin-sidebar .sidebar-signout{
+ display:flex;gap:10px;min-height:42px;align-items:center;padding:10px 12px;
+ color:var(--admin-nav-text);border:0;background:transparent;border-radius:var(--radius);
+ font:inherit;font-weight:600;font-size:.91rem;text-align:start;cursor:pointer
+}
+.admin-sidebar .sidebar-signout:hover,.admin-sidebar .sidebar-signout:focus-visible{background:#ffffff10;color:#fff}
+.admin-sidebar .sidebar-signout svg{width:18px;height:18px;flex-shrink:0}

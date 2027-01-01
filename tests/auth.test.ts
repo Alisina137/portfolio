@@ -165,6 +165,24 @@ test('factor and code replacement staged commit, atomic profile upload, proof co
   const newest='Another-Local-Synthetic-Password-85';await call('admin','password',e,{version:sec.version,proof:passProof.proof,password:newest,confirm:newest});await call('admin','me',e,undefined,401);
   await call('owner','sign-in',e,{email:'new-owner@test.invalid',password:changed},401);
   await call('owner','sign-in',e,{email:'new-owner@test.invalid',password:newest});await call('owner','mfa',e,{code:await activeCode()});
+  // A preference change always needs both factors; ordinary proofs follow it.
+  await getPool().query("DELETE FROM portfolio.rate_buckets WHERE scope='reauth'");
+  let pref=await call('admin','reauth-policy',e);assert.equal(pref.mode,'both');
+  tick();let grant=await call('admin','reauth',e,{scope:'security.reauth-policy:'+pref.version+':password',password:newest,totp:await activeCode()});
+  pref=await call('admin','reauth-policy',e,{mode:'password',version:pref.version,proof:grant.proof});assert.equal(pref.mode,'password');
+  const weak=await call('admin','reauth',e,{scope:'content.publish:fixture:1',password:newest});
+  await requireFreshOwner(request('admin','reauth',e,{}),'content.publish:fixture:1',weak.proof);
+  await call('admin','reauth',e,{scope:'security.password:1',password:newest},401);
+  tick();grant=await call('admin','reauth',e,{scope:'security.reauth-policy:'+pref.version+':mfa',password:newest,totp:await activeCode()});
+  pref=await call('admin','reauth-policy',e,{mode:'mfa',version:pref.version,proof:grant.proof});assert.equal(pref.mode,'mfa');
+  await getPool().query("DELETE FROM portfolio.rate_buckets WHERE scope='reauth'");
+  tick();const mfa=await call('admin','reauth',e,{scope:'consultation.availability:1:fixture',totp:await activeCode()});
+  await requireFreshOwner(request('admin','reauth',e,{}),'consultation.availability:1:fixture',mfa.proof);
+  await call('admin','reauth',e,{scope:'security.reauth-policy:'+pref.version+':both',totp:await activeCode()},401);
+  await getPool().query("DELETE FROM portfolio.rate_buckets WHERE scope='reauth'");
+  tick();grant=await call('admin','reauth',e,{scope:'security.reauth-policy:'+pref.version+':both',password:newest,totp:await activeCode()});
+  pref=await call('admin','reauth-policy',e,{mode:'both',version:pref.version,proof:grant.proof});assert.equal(pref.mode,'both');
+  await call('admin','reauth',e,{scope:'content.publish:fixture:2',password:newest},401);
   const sid=(await call('admin','sessions',e)).sessionId;
   await getPool().query("UPDATE portfolio.owner_session SET issued_at=now()-interval '9 hours',expires_at=now()-interval '1 second' WHERE id=$1",[sid]);
   await call('admin','me',e,undefined,401);
