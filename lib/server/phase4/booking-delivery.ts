@@ -1,5 +1,5 @@
 import 'server-only';
-import {after} from 'next/server';
+import {deferCommunication} from './deferred';
 import {drainCommunications} from './communications';
 import {communicationStillCurrent} from './consultations';
 import {getPool} from '../db';
@@ -10,7 +10,7 @@ import {getPool} from '../db';
  * cannot send the same event twice. Unknown provider outcomes never retry. */
 export function scheduleBookingVerification(id:string|undefined){
  if(!id)return;
- after(async()=>{
+ deferCommunication(async()=>{
   try{
    for(const delay of [0,6000,16000]){
     if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
@@ -23,5 +23,16 @@ export function scheduleBookingVerification(id:string|undefined){
    // Never log guest data, links, credentials or provider responses.
    console.error('[booking-delivery] Deferred verification attempt failed; durable outbox retained.');
   }
+ });
+}
+
+/** Owner decisions and secure management links should not wait for the next cron.
+ * Only due, current status/manage events for this exact booking are considered. */
+export function scheduleBookingUpdates(bookingId:string){
+ deferCommunication(async()=>{
+  try{
+   const rows=(await getPool().query<{id:string}>("SELECT id FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose IN ('booking_status','booking_manage') AND state='queued' AND due_at<=now() ORDER BY created_at DESC LIMIT 5",[bookingId])).rows;
+   for(const row of rows)await drainCommunications({onlyId:row.id,limit:1,check:communicationStillCurrent});
+  }catch{console.error('[booking-delivery] Deferred status attempt failed; durable outbox retained.');}
  });
 }

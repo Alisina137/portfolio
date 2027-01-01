@@ -11,6 +11,7 @@ import {projectHref,projectCopy} from '@/components/phase3/public-copy';
 import {ContactForm} from '@/components/phase4/contact-form';
 import {PublicEmpty,PublicSectionHeading} from '@/components/phase3/public-section-ui';
 import {websiteLayout} from '@/lib/shared/phase2/c';
+import {projectWhatsApp} from '@/lib/shared/phase4/whatsapp';
 type Props={sections?:PublicSectionMap;locale:Locale};
 const words={
  en:{skills:'Skills',skillEmpty:'No skills have been published yet.',experience:'Experience & education',experienceEmpty:'No experience or education has been published yet.',experienceKind:'Experience',educationKind:'Education',credentialKind:'Credential',present:'Present',cv:'CV',cvEmpty:'CV is not available yet.',open:'Open',download:'Download',enFile:'English PDF',faFile:'Dari PDF',services:'Services',servicesEmpty:'No services have been published yet.',deliverables:'Deliverables',context:'Client context',related:'Related skills',contact:'Contact',contactEmpty:'Direct contact details are not available yet.',contactAction:'Contact',credential:'View reference ↗',openLink:'Open link ↗',beginner:'Beginner',intermediate:'Intermediate',advanced:'Advanced'},
@@ -66,7 +67,7 @@ export function ServicesSection({sections,locale}:Props){
     <div className="public-service-actions"><Link className="button primary" href={'/'+locale+'/book?service='+encodeURIComponent(service.id)}><Icon name="calendar" size={16}/>{fa?'درخواست مشاوره':'Book a consultation'}</Link><Link className="public-service-action" href={'/'+locale+'?contactService='+encodeURIComponent(service.id)+'#contact'}>{fa?'پرسش درباره این خدمت':'Ask about this service'}<Icon name={fa?'arrow-left':'arrow-right'} size={16}/></Link></div>
    </article>)}
   </div>}
-  <div className="public-service-footer"><div className="stack"><h3>{fa?'پروژه‌ای در ذهن دارید؟':'Have a project in mind?'}</h3><p className="muted small">{fa?'برای گفتگو درباره نیازهای پروژه خود، یک مشاوره ابتدایی رایگان درخواست کنید.':'Let’s discuss your requirements in a free initial consultation.'}</p></div><div className="row"><Link className="button primary" href={'/'+locale+'/book'}>{fa?'درخواست مشاوره':'Book a consultation'}</Link><Link className="button" href="#contact">{fa?'تماس با من':'Contact me'}</Link></div></div>
+  <div className="public-service-footer"><div className="stack"><h3>{fa?'پروژه‌ای در ذهن دارید؟':'Have a project in mind?'}</h3><p className="muted small">{fa?'برای گفتگو درباره نیازهای پروژه خود، یک مشاوره ابتدایی رایگان درخواست کنید.':'Let’s discuss your requirements in a free initial consultation.'}</p></div><div className="row"><Link className="button primary" href={'/'+locale+'/book'}>{fa?'درخواست مشاوره':'Book a consultation'}</Link><a className="button" href={projectWhatsApp(locale)} target="_blank" rel="noopener noreferrer">{fa?'پیام در واتساپ':'Contact on WhatsApp'} <Icon name={fa?'arrow-left':'arrow-right'} size={16}/></a></div></div>
  </section>;
 }
 export function ContactSection({sections,locale}:Props){
@@ -74,7 +75,7 @@ export function ContactSection({sections,locale}:Props){
  return <section className="section stack-lg public-editorial-section public-contact" id="contact" aria-labelledby="contact-title">
   <PublicSectionHeading locale={locale} index="04" title={contact?.heading??t.contact} titleId="contact-title" description={contact?.introduction??(fa?'برای شروع یک گفتگو، پیام بفرستید یا زمان مشاوره را بررسی کنید.':'Start a conversation by sending a message or checking consultation availability.')}/>
   <div className="public-contact-layout">
-   <div className="public-contact-form"><ContactForm locale={locale}/></div>
+   <div className="public-contact-form"><ContactForm locale={locale} channel="whatsapp"/></div>
    <aside className="public-contact-options stack-lg">
     <div className="public-consultation-card stack"><span className="eyebrow">{fa?'مشاوره':'Consultation'}</span><h3>{fa?'درباره پروژه‌تان گفتگو کنیم.':'Let’s discuss your project.'}</h3><p>{fa?'زمان‌های موجود را برای یک مشاوره ابتدایی رایگان بررسی کنید.':'Check the available times for a free initial consultation.'}</p><Link className="button primary" href={'/'+locale+'/book'}>{fa?'زمان‌های موجود':'See available times'} <span aria-hidden="true">{fa?'←':'→'}</span></Link></div>
     {!contact?.channels.length?<PublicEmpty title={t.contactEmpty} kind="contact" compact/>:<div className="public-channel-list stack">{contact.channels.map(channel=><article className="panel stack public-channel" key={channel.id}><h3>{channel.label}</h3><a className="button" style={{overflowWrap:'anywhere'}} href={channel.href} target={channel.href.startsWith('https:')?'_blank':undefined} rel={channel.href.startsWith('https:')?'noopener noreferrer':undefined}>{channel.kind==='email'?channel.href.slice(7):channel.kind==='phone'?channel.href.slice(4):t.openLink}</a></article>)}</div>}

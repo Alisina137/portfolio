@@ -35,6 +35,7 @@ export const tokenSchema=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 export const linkSchema=z.object({email:detailsSchema.shape.email,locale:z.enum(['en','fa']),reference:z.uuid().optional()}).strict();
 export const editEmailSchema=z.object({email:detailsSchema.shape.email}).strict();
 export const guestActionSchema=z.discriminatedUnion('action',[
+ z.object({action:z.literal('acknowledge_decline'),version:z.number().int().positive(),confirmed:z.literal(true)}).strict(),
  z.object({action:z.literal('cancel'),version:z.number().int().positive(),confirmed:z.literal(true)}).strict(),
  z.object({action:z.literal('request_change'),version:z.number().int().positive(),confirmed:z.literal(true),start:z.iso.datetime(),availabilityVersion:z.number().int().nonnegative()}).strict(),
  z.object({action:z.enum(['withdraw_change','accept_alternate','decline_alternate']),version:z.number().int().positive(),confirmed:z.literal(true),proposalId:z.uuid()}).strict()
@@ -49,7 +50,7 @@ export const ownerActionSchema=z.discriminatedUnion('action',[
 export type GuestAction=z.infer<typeof guestActionSchema>;
 export type OwnerAction=z.infer<typeof ownerActionSchema>;
 export type ProposalDTO={id:string;actor:'guest'|'owner';start:string;end:string;expires:string;state:string};
-export type BookingDTO={id:string;mode:MeetingMode;start:string;end:string;timezone:string;state:BookingState;version:number;holdExpires:string|null;proposal:ProposalDTO|null;meeting:z.infer<typeof meetingSchema>|null};
+export type BookingDTO={id:string;mode:MeetingMode;start:string;end:string;timezone:string;state:BookingState;version:number;holdExpires:string|null;proposal:ProposalDTO|null;meeting:z.infer<typeof meetingSchema>|null;needsAcknowledgement?:boolean};
 export type OwnerBooking=BookingDTO & {details:BookingDetails;locale:'en'|'fa';events:{action:string;actor:string;at:string;version:number}[];scheduleConflict:boolean;delivery:{id:string;purpose:string;state:'queued'|'accepted'|'failed'|'unknown';disposition:string;attempts:number;createdAt:string;completedAt:string|null}[];contextLabel:string|null};
 export const ownerScope=(id:string,action:string,version:number,proposalId?:string|null)=>'consultation.'+action+':'+id+':'+version+(proposalId?':'+proposalId:'');
 export const KABUL='Asia/Kabul';

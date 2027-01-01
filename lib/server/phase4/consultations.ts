@@ -41,7 +41,7 @@ async function booking(tx:Tx,id:string,lock=false){const r=(await tx.query<Booki
 async function proposal(tx:Tx,id:string,now:Date){return (await tx.query<ProposalRow>("SELECT * FROM portfolio.consultation_proposals WHERE booking_id=$1 AND state='held' AND expires_at>$2 ORDER BY created_at LIMIT 1",[id,now])).rows[0]??null}
 function toProposal(p:ProposalRow|null):ProposalDTO|null{return p?{id:p.id,actor:p.actor,start:p.start_at.toISOString(),end:p.end_at.toISOString(),expires:p.expires_at.toISOString(),state:p.state}:null}
 function effectiveState(r:BookingRow,now:Date):BookingState{return r.state==='pending'&&(!r.hold_expires||r.hold_expires<=now)?'expired':r.state}
-async function dto(tx:Tx,r:BookingRow,now:Date):Promise<BookingDTO>{const state=effectiveState(r,now);return {id:r.id,mode:r.mode,start:r.start_at.toISOString(),end:r.end_at.toISOString(),timezone:r.timezone,state,version:r.version,holdExpires:state==='pending'?r.hold_expires!.toISOString():null,proposal:toProposal(await proposal(tx,r.id,now)),meeting:state==='confirmed'?meeting(r):null}}
+async function dto(tx:Tx,r:BookingRow,now:Date):Promise<BookingDTO>{const state=effectiveState(r,now);const needsAcknowledgement=state==='declined'&&!(await tx.query("SELECT 1 FROM portfolio.booking_events WHERE booking_id=$1 AND action='decline_acknowledged'",[r.id])).rowCount;return {id:r.id,mode:r.mode,start:r.start_at.toISOString(),end:r.end_at.toISOString(),timezone:r.timezone,state,version:r.version,holdExpires:state==='pending'?r.hold_expires!.toISOString():null,proposal:toProposal(await proposal(tx,r.id,now)),meeting:state==='confirmed'?meeting(r):null,...(state==='declined'?{needsAcknowledgement:!!needsAcknowledgement}:{})}}
 async function readPolicy(tx:Tx):Promise<BookingPolicy>{
  const r=(await tx.query('SELECT * FROM portfolio.availability_policy WHERE singleton')).rows[0];if(!r)throw new AppError('UNAVAILABLE','service.unavailable');
  const weekly=(await tx.query('SELECT weekday,local_start,local_end,modes FROM portfolio.weekly_windows ORDER BY weekday,local_start')).rows.map(v=>({weekday:v.weekday,window:{start:v.local_start,end:v.local_end,modes:v.modes}}));
@@ -132,13 +132,13 @@ async function issue(tx:Tx,r:BookingRow,purpose:'verify'|'manage'|'grant'|'draft
 async function cap(tx:Tx,purpose:string,raw:string,consume=false){
  if(!/^[A-Za-z0-9_-]{43}$/.test(raw))throw missing();const key=tokenDigest(purpose,raw);
  const q=consume?"UPDATE portfolio.booking_capabilities SET consumed_at=now() WHERE digest=$1 AND purpose=$2 AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at>now() RETURNING booking_id,version,email_digest,expires_at":"SELECT booking_id,version,email_digest,expires_at FROM portfolio.booking_capabilities WHERE digest=$1 AND purpose=$2 AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at>now()";
- const c=(await tx.query<Capability>(q,[key,purpose])).rows[0];if(!c)throw missing();const r=await booking(tx,c.booking_id);if(r.email_digest!==c.email_digest||r.version!==c.version)throw missing();return r;
+ const c=(await tx.query<Capability>(q,[key,purpose])).rows[0];if(!c)throw missing();const r=await booking(tx,c.booking_id);if(r.email_digest!==c.email_digest||(purpose!=='grant'&&r.version!==c.version))throw missing();return r;
 }
-async function revoke(tx:Tx,id:string){await tx.query("UPDATE portfolio.booking_capabilities SET revoked_at=now() WHERE booking_id=$1 AND revoked_at IS NULL",[id])}
+async function revoke(tx:Tx,id:string,preserveGuest=false){await tx.query("UPDATE portfolio.booking_capabilities SET revoked_at=now() WHERE booking_id=$1 AND revoked_at IS NULL AND (NOT $2::boolean OR purpose<>'grant')",[id,preserveGuest])}
 function localized(r:BookingRow,english:string,dari:string){return r.locale==='fa'?dari:english}
 function url(r:BookingRow,page:'verify'|'manage',token:string){return configuredOrigin()+'/'+r.locale+'/book/'+page+'#'+token}
 async function verifyMail(tx:Tx,r:BookingRow,now:Date){const token=await issue(tx,r,'verify',new Date(now.getTime()+30*minute));return enqueueCommunication(tx,{key:'booking-verify:'+r.id+':'+r.version,purpose:'booking_verify',recipient:details(r).email,locale:r.locale,subject:localized(r,'Verify your consultation request','درخواست مشاوره را تأیید کنید'),text:localized(r,'Open the link and explicitly verify. Your selected time is not reserved yet.\n','پیوند را باز کرده و درخواست را تأیید کنید. زمان هنوز رزرو نشده است.\n')+url(r,'verify',token),recordId:r.id,recordVersion:r.version,expiresAt:new Date(now.getTime()+30*minute)})}
-async function statusMail(tx:Tx,r:BookingRow,now:Date,action:string){const token=await issue(tx,r,'manage',new Date(now.getTime()+24*hour));const messages:Record<string,[string,string]>={pending:['Pending owner approval; this is not a confirmed appointment.','در انتظار تأیید؛ وقت هنوز قطعی نیست.'],confirmed:['Your consultation is confirmed. View private meeting details via this link.','مشاوره شما تأیید شد. جزئیات خصوصی را از پیوند ببینید.'],declined:['The request was declined. You may choose another time.','درخواست رد شد. زمان دیگری انتخاب کنید.'],expired:['The request hold expired. You may choose another time.','مهلت درخواست پایان یافت. زمان دیگری انتخاب کنید.'],cancelled:['The consultation was cancelled.','مشاوره لغو شد.'],completed:['The consultation was marked completed.','مشاوره تکمیل شد.'],no_show:['The appointment was marked no-show.','عدم حضور ثبت شد.'],conflict:['Your selected time became unavailable. Please choose another time.','زمان انتخابی در دسترس نیست. زمان دیگری انتخاب کنید.'],change:['A time change is awaiting review. Your original appointment remains confirmed.','تغییر زمان در انتظار بازبینی است. وقت قبلی قطعی باقی می‌ماند.'],alternate:['An alternative time awaits your explicit acceptance. Your original remains confirmed.','زمان پیشنهادی در انتظار تأیید شماست. وقت قبلی پابرجاست.']};
+async function statusMail(tx:Tx,r:BookingRow,now:Date,action:string){const token=await issue(tx,r,'manage',new Date(now.getTime()+24*hour));const messages:Record<string,[string,string]>={pending:['Pending owner approval; this is not a confirmed appointment.','در انتظار تأیید؛ وقت هنوز قطعی نیست.'],confirmed:['Your consultation is confirmed. View private meeting details via this link.','مشاوره شما تأیید شد. جزئیات خصوصی را از پیوند ببینید.'],declined:['Your request was declined. Open this link to read and acknowledge the decision.','درخواست رد شد. برای خواندن و تأیید دریافت تصمیم، این پیوند را باز کنید.'],expired:['The request hold expired. You may choose another time.','مهلت درخواست پایان یافت. زمان دیگری انتخاب کنید.'],cancelled:['The consultation was cancelled.','مشاوره لغو شد.'],completed:['The consultation was marked completed.','مشاوره تکمیل شد.'],no_show:['The appointment was marked no-show.','عدم حضور ثبت شد.'],conflict:['Your selected time became unavailable. Please choose another time.','زمان انتخابی در دسترس نیست. زمان دیگری انتخاب کنید.'],change:['A time change is awaiting review. Your original appointment remains confirmed.','تغییر زمان در انتظار بازبینی است. وقت قبلی قطعی باقی می‌ماند.'],alternate:['An alternative time awaits your explicit acceptance. Your original remains confirmed.','زمان پیشنهادی در انتظار تأیید شماست. وقت قبلی پابرجاست.']};
  const msg=messages[action]??messages[r.state]??messages.confirmed;const t=pairedTime(r.start_at.toISOString(),r.timezone,r.locale);
  await enqueueCommunication(tx,{key:'booking-status:'+r.id+':'+r.version+':'+action,purpose:'booking_status',recipient:details(r).email,locale:r.locale,subject:localized(r,'Consultation update','به‌روزرسانی مشاوره'),text:localized(r,msg[0],msg[1])+'\n'+t.local+' / '+t.kabul+' (Kabul)\n'+url(r,'manage',token),recordId:r.id,recordVersion:r.version,expiresAt:new Date(now.getTime()+24*hour)});
 }
@@ -155,7 +155,7 @@ async function rate(tx:Tx,scope:string,key:string,max:number,now:Date){
 // bypass the proof-attempt throttle by making the domain transaction roll back.
 export async function guardBookingProofAttempt(source:string){return inBooking(async tx=>rate(tx,'proof-source',source,60,await dbNow(tx)))}
 async function release(tx:Tx,id:string){await tx.query("UPDATE portfolio.consultation_reservations SET state='released',expires_at=NULL WHERE booking_id=$1 AND state IN ('confirmed','held')",[id]);await tx.query("UPDATE portfolio.consultation_proposals SET state='withdrawn' WHERE booking_id=$1 AND state='held'",[id])}
-async function terminate(tx:Tx,r:BookingRow,state:BookingState,actor:'guest'|'owner'|'system',now:Date){await release(tx,r.id);await tx.query("UPDATE portfolio.consultations SET state=$2,version=version+1,hold_expires=NULL,closed_at=now(),retention_due=now()+interval '12 months',updated_at=now() WHERE id=$1",[r.id,state]);await revoke(tx,r.id);const updated=await booking(tx,r.id);await event(tx,updated,state,actor);await statusMail(tx,updated,now,state);return updated}
+async function terminate(tx:Tx,r:BookingRow,state:BookingState,actor:'guest'|'owner'|'system',now:Date){await release(tx,r.id);await tx.query("UPDATE portfolio.consultations SET state=$2,version=version+1,hold_expires=NULL,closed_at=now(),retention_due=now()+interval '12 months',updated_at=now() WHERE id=$1",[r.id,state]);await revoke(tx,r.id,actor==='owner');const updated=await booking(tx,r.id);await event(tx,updated,state,actor);await statusMail(tx,updated,now,state);return updated}
 export async function expireConsultations(tx:Tx):Promise<number>{
  await lockBookingCapacity(tx);const now=await dbNow(tx);let n=0;
  const due=(await tx.query<BookingRow>("SELECT * FROM portfolio.consultations WHERE state='pending' AND hold_expires<=now() FOR UPDATE")).rows;for(const r of due){await terminate(tx,r,'expired','system',now);n++}
@@ -204,9 +204,32 @@ export async function bookingVerificationDelivery(draft:string){
   return {state:mail.state};
  });
 }
+// Only a verified email capability can reveal a guest's existing request.
+// The capacity lock serializes this check with other verifications and decisions.
+async function blockingBooking(tx:Tx,email:string,exclude:string,now:Date){
+ return (await tx.query<BookingRow>(`SELECT c.* FROM portfolio.consultations c
+  WHERE c.email_digest=$1 AND c.id<>$2 AND c.verified_at IS NOT NULL AND
+   ((c.state='pending' AND c.hold_expires>$3) OR (c.state='confirmed' AND c.start_at>$3)
+    OR (c.state='declined' AND NOT EXISTS(SELECT 1 FROM portfolio.booking_events e WHERE e.booking_id=c.id AND e.action='decline_acknowledged')))
+  ORDER BY (c.state='declined') DESC,c.updated_at DESC LIMIT 1 FOR UPDATE`,[email,exclude,now])).rows[0];
+}
+export async function currentGuestBooking(grant:string|undefined){
+ if(!grant)return null;
+ await checkDatabase();return withTransaction(async tx=>{
+  let r:BookingRow;try{r=await cap(tx,'grant',grant)}catch(e){if(e instanceof AppError&&e.code==='NOT_FOUND')return null;throw e;}
+  const now=await dbNow(tx),b=await dto(tx,r,now);
+  return (['pending','confirmed'].includes(b.state)&&r.start_at>now)||(b.state==='declined'&&b.needsAcknowledgement)?b:null;
+ });
+}
 export async function verifyBooking(token:string){
  return inBooking(async tx=>{await expireConsultations(tx);const r=await cap(tx,'verify',token,true);if(r.state!=='unverified')throw missing();const now=await dbNow(tx),p=await readPolicy(tx);let slot:Slot|null=null;
- const daily=(await tx.query("SELECT count(*)::int n FROM portfolio.consultations WHERE email_digest=$1 AND verified_at>now()-interval '24 hours'",[r.email_digest])).rows[0].n;
+ const existing=r.email_digest?await blockingBooking(tx,r.email_digest,r.id,now):null;
+ if(existing){
+  await tx.query("UPDATE portfolio.consultations SET state='conflict',verified_at=now(),closed_at=now(),retention_due=now()+interval '12 months',version=version+1,updated_at=now() WHERE id=$1",[r.id]);
+  await revoke(tx,r.id);await event(tx,await booking(tx,r.id),'duplicate_active','system');
+  return {booking:await dto(tx,existing,now),grant:await freshGrant(tx,existing,now)};
+ }
+ const daily=(await tx.query("SELECT count(*)::int n FROM portfolio.consultations WHERE email_digest=$1 AND verified_at>now()-interval '24 hours' AND state IN ('pending','confirmed','completed','no_show')",[r.email_digest])).rows[0].n;
  if(daily<3){try{slot=await exactSlot(tx,p,{mode:r.mode,start:r.start_at.toISOString(),availabilityVersion:r.availability_version},now,undefined,(r.end_at.getTime()-r.start_at.getTime())/minute)}catch(e){if(!(e instanceof AppError)||e.code!=='CONFLICT')throw e}}
  const deadline=slot?holdDeadline(new Date(slot.start),now):null;
  if(slot&&deadline&&deadline>now){
@@ -220,11 +243,11 @@ export async function manageExchange(token:string){return inBooking(async tx=>{a
 export async function guestBooking(grant:string){await checkDatabase();return withTransaction(async tx=>{const r=await cap(tx,'grant',grant);return dto(tx,r,await dbNow(tx))})}
 export async function requestManageLink(email:string,locale:'en'|'fa',source:string,reference?:string){
  return inBooking(async tx=>{await expireConsultations(tx);const now=await dbNow(tx);await rate(tx,'link-source',source,10,now);await rate(tx,'link-address',email,3,now);
- let deliveryId:string|undefined;
- const row=(await tx.query<BookingRow>("SELECT * FROM portfolio.consultations WHERE email_digest=$1 AND state<>'purged' AND (verified_at IS NOT NULL OR (state='unverified' AND created_at>now()-interval '24 hours')) AND ($2::uuid IS NULL OR id=$2) ORDER BY (state IN ('pending','confirmed')) DESC,updated_at DESC LIMIT 1",[emailDigest(email),reference??null])).rows[0];
+ let deliveryId:string|undefined,updateBookingId:string|undefined;
+ const row=(await tx.query<BookingRow>("SELECT * FROM portfolio.consultations WHERE email_digest=$1 AND state NOT IN ('purged','conflict') AND (verified_at IS NOT NULL OR (state='unverified' AND created_at>now()-interval '24 hours')) AND ($2::uuid IS NULL OR id=$2) ORDER BY CASE WHEN state='declined' AND NOT EXISTS(SELECT 1 FROM portfolio.booking_events e WHERE e.booking_id=portfolio.consultations.id AND e.action='decline_acknowledged') THEN 0 WHEN state IN ('pending','confirmed') THEN 1 ELSE 2 END,updated_at DESC LIMIT 1",[emailDigest(email),reference??null])).rows[0];
  if(row?.state==='unverified'){if(!(await tx.query("SELECT 1 FROM portfolio.booking_capabilities WHERE booking_id=$1 AND purpose='verify' AND created_at>now()-interval '60 seconds'",[row.id])).rowCount){await assertIntakeReady(tx);await tx.query("UPDATE portfolio.consultations SET version=version+1,updated_at=now() WHERE id=$1",[row.id]);await revoke(tx,row.id);deliveryId=(await verifyMail(tx,await booking(tx,row.id),now)).id}}
- else if(row){const token=await issue(tx,row,'manage',new Date(now.getTime()+24*hour));const nonce=randomUUID();await enqueueCommunication(tx,{key:'booking-manage:'+row.id+':'+nonce,purpose:'booking_manage',recipient:details(row).email,locale:row.locale,subject:localized(row,'Manage your consultation','مدیریت مشاوره'),text:url(row,'manage',token),recordId:row.id,recordVersion:row.version,expiresAt:new Date(now.getTime()+24*hour)})}
- return {state:'neutral' as const,deliveryId};
+ else if(row){updateBookingId=row.id;const token=await issue(tx,row,'manage',new Date(now.getTime()+24*hour));const nonce=randomUUID();await enqueueCommunication(tx,{key:'booking-manage:'+row.id+':'+nonce,purpose:'booking_manage',recipient:details(row).email,locale:row.locale,subject:localized(row,'Manage your consultation','مدیریت مشاوره'),text:url(row,'manage',token),recordId:row.id,recordVersion:row.version,expiresAt:new Date(now.getTime()+24*hour)})}
+ return {state:'neutral' as const,deliveryId,updateBookingId};
  });
 }
 async function clearProposal(tx:Tx,r:BookingRow,p:ProposalRow,state:'declined'|'withdrawn'|'superseded'){
@@ -242,10 +265,16 @@ async function swap(tx:Tx,r:BookingRow,p:ProposalRow,now:Date){
  await tx.query("UPDATE portfolio.consultation_proposals SET state='accepted' WHERE id=$1",[p.id]);await tx.query("UPDATE portfolio.consultations SET start_at=$2,end_at=$3 WHERE id=$1",[r.id,p.start_at,p.end_at]);
 }
 async function changeVersion(tx:Tx,r:BookingRow,now:Date,action:string,actor:'owner'|'guest'){
- await tx.query("UPDATE portfolio.consultations SET version=version+1,updated_at=now() WHERE id=$1",[r.id]);await revoke(tx,r.id);const current=await booking(tx,r.id);await event(tx,current,action,actor);await statusMail(tx,current,now,action==='request_change'?'change':action==='offer_alternate'?'alternate':current.state);await reminder(tx,current,now);return current;
+ await tx.query("UPDATE portfolio.consultations SET version=version+1,updated_at=now() WHERE id=$1",[r.id]);await revoke(tx,r.id,actor==='owner');const current=await booking(tx,r.id);await event(tx,current,action,actor);await statusMail(tx,current,now,action==='request_change'?'change':action==='offer_alternate'?'alternate':current.state);await reminder(tx,current,now);return current;
 }
 export async function guestAction(grant:string,input:unknown){const a=parse(guestActionSchema,input);
- return inBooking(async tx=>{await expireConsultations(tx);const r=await cap(tx,'grant',grant);const now=await dbNow(tx);if(r.version!==a.version||r.start_at<=now||!['pending','confirmed'].includes(r.state))throw changed();
+ return inBooking(async tx=>{await expireConsultations(tx);const r=await cap(tx,'grant',grant);const now=await dbNow(tx);
+ if(a.action==='acknowledge_decline'){
+  if(r.version!==a.version||r.state!=='declined')throw changed();
+  if(!(await tx.query("SELECT 1 FROM portfolio.booking_events WHERE booking_id=$1 AND action='decline_acknowledged'",[r.id])).rowCount)await event(tx,r,'decline_acknowledged','guest');
+  return {booking:await dto(tx,r,now),grant:await freshGrant(tx,r,now)};
+ }
+ if(r.version!==a.version||r.start_at<=now||!['pending','confirmed'].includes(r.state))throw changed();
  let current:BookingRow;if(a.action==='cancel')current=await terminate(tx,r,'cancelled','guest',now);
  else{
   if(r.state!=='confirmed')throw changed();const p=await proposal(tx,r.id,now);

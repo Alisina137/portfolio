@@ -22,7 +22,7 @@ export function PrivacyPreferencesButton({locale}:{locale:Locale}){
  </div></Dialog></>;
 }
 export function WebsiteFooterLinks({locale}:{locale:Locale}){
- const fa=locale==='fa';return <><PublicAggregateTracker/><nav className="website-policy-footer" aria-label={fa?'پیوندهای قانونی':'Legal and privacy'}><Link href={localePath(locale,'/privacy')}>{fa?'حریم خصوصی':'Privacy'}</Link><Link href={localePath(locale,'/terms')}>{fa?'شرایط استفاده':'Terms'}</Link><PrivacyPreferencesButton locale={locale}/></nav></>;
+ const fa=locale==='fa';return <><PublicAggregateTracker/><nav className="website-policy-footer" aria-label={fa?'پیوندهای قانونی':'Legal and privacy'}><Link href={localePath(locale,'/contact')}>{fa?'فرم ایمیل':'Email form'}</Link><Link href={localePath(locale,'/privacy')}>{fa?'حریم خصوصی':'Privacy'}</Link><Link href={localePath(locale,'/terms')}>{fa?'شرایط استفاده':'Terms'}</Link><PrivacyPreferencesButton locale={locale}/></nav></>;
 }
 type BodyBlock={heading?:string;content:string};
 function policyBody(body:string):BodyBlock[]{

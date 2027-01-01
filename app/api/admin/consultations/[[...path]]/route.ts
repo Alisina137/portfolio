@@ -3,6 +3,7 @@ import {requireOwner,requireFreshOwner} from '@/lib/server/owner-auth';
 import {configuredOrigin} from '@/lib/server/config';
 import {AppError,assertSameOrigin,fail,jsonBody,ok} from '@/lib/server/http';
 import {availabilityPolicy,adminSlotBoard,saveAvailability,availabilityScope,ownerBookings,ownerBooking,doOwnerAction,bookingActionScope,slotsFor,parse} from '@/lib/server/phase4/consultations';
+import {scheduleBookingUpdates} from '@/lib/server/phase4/booking-delivery';
 import {policySchema,ownerActionSchema,tokenSchema,dateSchema,modeSchema} from '@/lib/shared/phase4/consultations';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{path?:string[]}>};
@@ -17,6 +18,6 @@ async function route(request:Request,{params}:Context){try{const parts=(await pa
  }
  if(id==='search'&&!action){const d=parse(z.object({status:z.enum(['pending','confirmed','changes','past','all']),query:z.string().max(120),page:z.number().int().min(0).max(1000)}).strict(),body);return ok(await ownerBookings(d.status,d.query,d.page))}
  const uuid=parse(z.uuid(),id);if(action==='review'){const parsed=parse(ownerActionSchema,{...body as object,proof:'x'.repeat(43)});return ok({scope:bookingActionScope(uuid,parsed)})}
- if(action==='decision')return ok(await doOwnerAction(uuid,body,fresh));throw missing();
+ if(action==='decision'){const result=await doOwnerAction(uuid,body,fresh);scheduleBookingUpdates(result.id);return ok(result);}throw missing();
 }catch(e){return fail(e)}}
 export {route as GET,route as POST,route as PATCH};

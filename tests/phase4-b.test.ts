@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {getPool,withTransaction} from '../lib/server/db';
 import {decrypt,digest,randomToken} from '../lib/server/auth/crypto';
 import {AppError} from '../lib/server/http';
-import {submitContact,verifyContact,listContacts,readContact,triageContact,saveReply,reviewReply,sendReply,contactCommunicationStillCurrent,applyContactCommunicationOutcome,purgeContact} from '../lib/server/phase4/contacts';
+import {submitContact,contactVerificationStatus,verifyContact,listContacts,readContact,triageContact,saveReply,reviewReply,sendReply,contactCommunicationStillCurrent,applyContactCommunicationOutcome,purgeContact} from '../lib/server/phase4/contacts';
 import {contactSubmissionSchema,contactReplyScope} from '../lib/shared/phase4/contacts';
 const fail=(code:string)=>(e:unknown)=>e instanceof AppError&&e.code===code;
 const input=(email='contact-test@example.invalid')=>({clientKey:randomUUID(),locale:'en' as const,name:'Synthetic visitor',email,subject:'Private synthetic inquiry',message:'A synthetic private message for regression tests only.',related:null});
@@ -47,4 +47,26 @@ test('verified inbox triage, exact reviewed immutable recipient reply, accepted/
  assert.ok(!(await withTransaction(tx=>contactCommunicationStillCurrent(tx,{purpose:'contact_reply',recordId:s.id,recordVersion:reviewedVersion}))));
  assert.equal((await getPool().query("SELECT count(*) AS n FROM portfolio.message_replies WHERE contact_id=$1",[s.id])).rows[0].n,'1');
  await withTransaction(tx=>purgeContact(tx,s.id));await assert.rejects(readContact(s.id),fail('NOT_FOUND'));
+});
+
+test('contact verification reports scoped delivery without exposing recipient or link',async()=>{
+ const v=input('delivery-status@example.invalid'),out=await submitContact(v,true);
+ assert.ok('deliveryId' in out&&out.deliveryId);
+ assert.deepEqual(await contactVerificationStatus({clientKey:v.clientKey}),{state:'queued'});
+ const {drainCommunications}=await import('../lib/server/phase4/communications');
+ const id=out.deliveryId!;
+ await drainCommunications({onlyId:id,limit:1,check:contactCommunicationStillCurrent,sender:async()=>({state:'accepted',mode:'local'})});
+ assert.deepEqual(await contactVerificationStatus({clientKey:v.clientKey}),{state:'accepted'});
+ assert.deepEqual(await contactVerificationStatus({clientKey:crypto.randomUUID()}),{state:'queued'});
+ await assert.rejects(contactVerificationStatus({clientKey:'invalid'}));
+});
+
+test('WhatsApp drafts use only the published channel and encode text without email',async()=>{
+ const {publicWhatsApp,whatsAppMessage}=await import('../lib/shared/phase4/whatsapp');
+ const base={heading:'Contact',channels:[{id:randomUUID(),kind:'whatsapp' as const,label:'WhatsApp',href:'https://wa.me/93700000000'}]};
+ assert.equal(publicWhatsApp(base),'https://wa.me/93700000000');
+ assert.equal(publicWhatsApp({...base,channels:[{...base.channels[0],href:'https://evil.example/93700000000'}]}),null);
+ const link=whatsAppMessage(publicWhatsApp(base)!,'fa',{name:'علی',subject:'وب',message:'سلام & hello'});
+ assert.ok(link);assert.match(new URL(link).searchParams.get('text')!,/سلام & hello/);
+ assert.equal(whatsAppMessage('javascript:alert(1)','en',{name:'',subject:'',message:''}),null);
 });
