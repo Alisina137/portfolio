@@ -17,7 +17,7 @@ ALTER TABLE portfolio.availability_policy ALTER COLUMN buffer_min SET DEFAULT 0;
 -- Invalidate stale owner forms and record the new policy without changing
 -- any appointment, hold, or owner-selected daily limit.
 WITH changed AS (
- UPDATE portfolio.availability_policy SET buffer_min=0,version=version+1,updated_at=now()
+ UPDATE portfolio.availability_policy SET buffer_min=0,version=CASE WHEN version=0 THEN 0 ELSE version+1 END,updated_at=now()
  WHERE singleton AND buffer_min<>0 RETURNING *
 )
 INSERT INTO portfolio.availability_history(version,snapshot)
@@ -30,4 +30,4 @@ SELECT p.version,jsonb_build_object(
  'exceptions',coalesce((SELECT jsonb_agg(jsonb_build_object('date',e.local_date::text,
   'windows',e.windows,'reason',e.private_reason) ORDER BY e.local_date)
   FROM portfolio.date_exceptions e),'[]'::jsonb)
-) FROM changed p;
+) FROM changed p WHERE p.version>0;
