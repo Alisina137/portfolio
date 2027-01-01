@@ -171,12 +171,12 @@ export async function createBooking(input:unknown,source='local'){
  await rate(tx,'submit-source',source,20,now);await rate(tx,'submit-address',b.details.email,5,now);
  const em=emailDigest(b.details.email),payload=await contextValid(tx,b.details);
  const prior=(await tx.query<BookingRow>("SELECT * FROM portfolio.consultations WHERE email_digest=$1 AND state='unverified' AND start_at=$2 AND mode=$3 AND timezone=$4 AND locale=$5 AND created_at>now()-interval '24 hours' ORDER BY created_at DESC",[em,b.start,b.mode,b.timezone,b.locale])).rows.find(r=>r.availability_version===b.availabilityVersion&&canonical(details(r))===canonical(payload));
- if(prior){const delivery=(await tx.query<{state:'queued'|'accepted'|'unknown'|'failed'}>("SELECT state FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose='booking_verify' AND record_version=$2 ORDER BY created_at DESC LIMIT 1",[prior.id,prior.version])).rows[0]?.state??'queued';return {draft:await issue(tx,prior,'draft',new Date(prior.created_at.getTime()+24*hour)),state:'verification_queued' as const,delivery};}
+ if(prior){const mail=(await tx.query<{id:string;state:'queued'|'accepted'|'unknown'|'failed'}>("SELECT id,state FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose='booking_verify' AND record_version=$2 ORDER BY created_at DESC LIMIT 1",[prior.id,prior.version])).rows[0];return {draft:await issue(tx,prior,'draft',new Date(prior.created_at.getTime()+24*hour)),state:'verification_queued' as const,delivery:mail?.state??'queued',deliveryId:mail?.state==='queued'?mail.id:undefined};}
  const pending=(await tx.query("SELECT count(*)::int n FROM portfolio.consultations WHERE state='unverified' AND email_digest=$1 AND created_at>now()-interval '24 hours'",[em])).rows[0].n;if(pending>=3)throw new AppError('RATE_LIMITED','consultations.rateLimited',{retryAfter:60});
  const slot=await exactSlot(tx,p,b,now);const id=randomUUID();
  const r=(await tx.query<BookingRow>(`INSERT INTO portfolio.consultations(id,email_digest,private_cipher,locale,timezone,mode,start_at,end_at,availability_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[id,em,seal(id,'details',payload),b.locale,b.timezone,b.mode,slot.start,slot.end,p.version])).rows[0];
  const outbound=await verifyMail(tx,r,now),draft=await issue(tx,r,'draft',new Date(now.getTime()+24*hour));await event(tx,r,'request_started','guest');
- return {draft,state:'verification_queued' as const,delivery:outbound.state};
+ return {draft,state:'verification_queued' as const,delivery:outbound.state,deliveryId:outbound.id};
  });
 }
 export async function resendBooking(draft:string,source:string,newEmail?:string){
@@ -185,12 +185,24 @@ export async function resendBooking(draft:string,source:string,newEmail?:string)
  if((!newEmail||email===d.email)&&(await tx.query("SELECT 1 FROM portfolio.booking_capabilities WHERE booking_id=$1 AND purpose='verify' AND created_at>now()-interval '60 seconds'",[r.id])).rowCount)throw new AppError('RATE_LIMITED','consultations.rateLimited',{retryAfter:60});
  if(newEmail&&email!==d.email){const count=(await tx.query("SELECT count(*)::int n FROM portfolio.consultations WHERE state='unverified' AND email_digest=$1 AND created_at>now()-interval '24 hours'",[emailDigest(email)])).rows[0].n;if(count>=3)throw new AppError('RATE_LIMITED','consultations.rateLimited',{retryAfter:60});}
  await tx.query('UPDATE portfolio.consultations SET email_digest=$2,private_cipher=$3,version=version+1,updated_at=now() WHERE id=$1',[r.id,emailDigest(email),seal(r.id,'details',{...d,email})]);await revoke(tx,r.id);
- const current=await booking(tx,r.id),outbound=await verifyMail(tx,current,now);return {state:'verification_queued' as const,delivery:outbound.state,draft:await issue(tx,current,'draft',new Date(r.created_at.getTime()+24*hour))};
+ const current=await booking(tx,r.id),outbound=await verifyMail(tx,current,now);return {state:'verification_queued' as const,delivery:outbound.state,deliveryId:outbound.id,draft:await issue(tx,current,'draft',new Date(r.created_at.getTime()+24*hour))};
  });
 }
 function holdDeadline(start:Date,now:Date){return new Date(Math.min(now.getTime()+24*hour,start.getTime()-2*hour))}
 async function reserve(tx:Tx,r:BookingRow,slot:Slot,p:BookingPolicy,deadline:Date,proposalId?:string){
  await tx.query("INSERT INTO portfolio.consultation_reservations(booking_id,proposal_id,local_date,start_at,end_at,block_end,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,'held',$7)",[r.id,proposalId??null,slot.kabulDate,slot.start,slot.end,new Date(new Date(slot.end).getTime()+p.bufferMin*minute),deadline]);
+}
+/** Draft cookie only; never expose the address, link, or provider payload. */
+export async function bookingVerificationDelivery(draft:string){
+ return withTransaction(async tx=>{
+  const r=await cap(tx,'draft',draft);
+  if(r.state!=='unverified')throw missing();
+  const mail=(await tx.query<{state:'queued'|'accepted'|'failed'|'unknown';expires_at:Date|null}>(
+   "SELECT state,expires_at FROM portfolio.communication_outbox WHERE record_id=$1 AND record_version=$2 AND purpose='booking_verify' ORDER BY created_at DESC LIMIT 1",[r.id,r.version])).rows[0];
+  if(!mail)return {state:'unavailable' as const};
+  if(mail.state==='queued'&&mail.expires_at&&+mail.expires_at<=Date.now())return {state:'expired' as const};
+  return {state:mail.state};
+ });
 }
 export async function verifyBooking(token:string){
  return inBooking(async tx=>{await expireConsultations(tx);const r=await cap(tx,'verify',token,true);if(r.state!=='unverified')throw missing();const now=await dbNow(tx),p=await readPolicy(tx);let slot:Slot|null=null;
@@ -208,10 +220,11 @@ export async function manageExchange(token:string){return inBooking(async tx=>{a
 export async function guestBooking(grant:string){await checkDatabase();return withTransaction(async tx=>{const r=await cap(tx,'grant',grant);return dto(tx,r,await dbNow(tx))})}
 export async function requestManageLink(email:string,locale:'en'|'fa',source:string,reference?:string){
  return inBooking(async tx=>{await expireConsultations(tx);const now=await dbNow(tx);await rate(tx,'link-source',source,10,now);await rate(tx,'link-address',email,3,now);
+ let deliveryId:string|undefined;
  const row=(await tx.query<BookingRow>("SELECT * FROM portfolio.consultations WHERE email_digest=$1 AND state<>'purged' AND (verified_at IS NOT NULL OR (state='unverified' AND created_at>now()-interval '24 hours')) AND ($2::uuid IS NULL OR id=$2) ORDER BY (state IN ('pending','confirmed')) DESC,updated_at DESC LIMIT 1",[emailDigest(email),reference??null])).rows[0];
- if(row?.state==='unverified'){if(!(await tx.query("SELECT 1 FROM portfolio.booking_capabilities WHERE booking_id=$1 AND purpose='verify' AND created_at>now()-interval '60 seconds'",[row.id])).rowCount){await assertIntakeReady(tx);await tx.query("UPDATE portfolio.consultations SET version=version+1,updated_at=now() WHERE id=$1",[row.id]);await revoke(tx,row.id);await verifyMail(tx,await booking(tx,row.id),now)}}
+ if(row?.state==='unverified'){if(!(await tx.query("SELECT 1 FROM portfolio.booking_capabilities WHERE booking_id=$1 AND purpose='verify' AND created_at>now()-interval '60 seconds'",[row.id])).rowCount){await assertIntakeReady(tx);await tx.query("UPDATE portfolio.consultations SET version=version+1,updated_at=now() WHERE id=$1",[row.id]);await revoke(tx,row.id);deliveryId=(await verifyMail(tx,await booking(tx,row.id),now)).id}}
  else if(row){const token=await issue(tx,row,'manage',new Date(now.getTime()+24*hour));const nonce=randomUUID();await enqueueCommunication(tx,{key:'booking-manage:'+row.id+':'+nonce,purpose:'booking_manage',recipient:details(row).email,locale:row.locale,subject:localized(row,'Manage your consultation','مدیریت مشاوره'),text:url(row,'manage',token),recordId:row.id,recordVersion:row.version,expiresAt:new Date(now.getTime()+24*hour)})}
- return {state:'neutral' as const};
+ return {state:'neutral' as const,deliveryId};
  });
 }
 async function clearProposal(tx:Tx,r:BookingRow,p:ProposalRow,state:'declined'|'withdrawn'|'superseded'){

@@ -122,21 +122,22 @@ export type OutcomeHook=(tx:PoolClient,input:{recordId:string,outboxId:string,st
 async function domainCheck(tx:PoolClient,r:Row,check?:CurrentCheck){return check?check(tx,{purpose:r.purpose,recordId:r.record_id,recordVersion:r.record_version}):true;}
 async function finish(tx:PoolClient,r:Row,state:'accepted'|'failed'|'unknown',disposition:string,mode:string,hook?:OutcomeHook,retry=false){
  const again=retry&&r.attempts<3&&(!r.expires_at||+r.expires_at>Date.now()+60_000);
- await tx.query('UPDATE portfolio.communication_outbox SET state=$2,disposition=$3,lease_id=NULL,lease_until=NULL,version=version+1,completed_at=CASE WHEN $4 THEN NULL ELSE now() END,due_at=CASE WHEN $4 THEN now()+($5::int*interval \'1 minute\') ELSE due_at END WHERE id=$1',[r.id,again?'queued':state,disposition,again,2**r.attempts]);
+ await tx.query('UPDATE portfolio.communication_outbox SET state=$2,disposition=$3,lease_id=NULL,lease_until=NULL,version=version+1,completed_at=CASE WHEN $4 THEN NULL ELSE now() END,due_at=CASE WHEN $4 THEN now()+($5::int*interval \'1 second\') ELSE due_at END WHERE id=$1',[r.id,again?'queued':state,disposition,again,r.purpose==='booking_verify'?(r.attempts===1?5:15):2**r.attempts*60]);
  await event(tx,r.id,state,mode);
  if(!again&&hook&&r.purpose==='contact_reply')await hook(tx,{recordId:r.record_id,outboxId:r.id,state});
 }
 /** Claim before any external call, no concurrent delivery. If process crashes mid-send the
  * lease expires to UNKNOWN, never an automatic retry even if no acknowledgement was written. */
-export async function drainCommunications(options:{sender?:CommunicationSender,check?:CurrentCheck,hook?:OutcomeHook,limit?:number}={}){
+export async function drainCommunications(options:{sender?:CommunicationSender,check?:CurrentCheck,hook?:OutcomeHook,limit?:number,onlyId?:string}={}){
+ if(options.onlyId&&!uuid(options.onlyId))throw invalid();
  const sender=options.sender??configuredSender;if(!options.sender&&communicationMode()==='disabled')return 0;
- const leased=await withTransaction(async tx=>{const rs=await tx.query<Row>("SELECT * FROM portfolio.communication_outbox WHERE state='queued' AND lease_until<=now() LIMIT 100 FOR UPDATE SKIP LOCKED");for(const r of rs.rows)await finish(tx,r,'unknown','provider_unknown','internal',undefined);return rs.rows;});
+ const leased=await withTransaction(async tx=>{const rs=await tx.query<Row>("SELECT * FROM portfolio.communication_outbox WHERE state='queued' AND lease_until<=now() AND ($1::uuid IS NULL OR id=$1) LIMIT 100 FOR UPDATE SKIP LOCKED",[options.onlyId??null]);for(const r of rs.rows)await finish(tx,r,'unknown','provider_unknown','internal',undefined);return rs.rows;});
  // Domain updates occur outside the outbox lock transaction to avoid the domain->outbox lock inversion.
  for(const r of leased)if(options.hook&&r.purpose==='contact_reply')await withTransaction(tx=>options.hook!(tx,{recordId:r.record_id,outboxId:r.id,state:'unknown'}));
  let count=0;
  for(let i=0;i<Math.min(options.limit??50,100);i++){
   const lease=randomUUID();
-  const row=await withTransaction(async tx=>{const r=(await tx.query<Row>("SELECT * FROM portfolio.communication_outbox WHERE state='queued' AND lease_id IS NULL AND due_at<=now() ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED")).rows[0];if(!r)return null;await tx.query("UPDATE portfolio.communication_outbox SET lease_id=$2,lease_until=now()+interval '5 minutes',attempts=LEAST(5,attempts+1) WHERE id=$1",[r.id,lease]);return {...r,attempts:r.attempts+1,lease_id:lease};});
+  const row=await withTransaction(async tx=>{const r=(await tx.query<Row>("SELECT * FROM portfolio.communication_outbox WHERE state='queued' AND lease_id IS NULL AND due_at<=now() AND ($1::uuid IS NULL OR id=$1) ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",[options.onlyId??null])).rows[0];if(!r)return null;await tx.query("UPDATE portfolio.communication_outbox SET lease_id=$2,lease_until=now()+interval '5 minutes',attempts=LEAST(5,attempts+1) WHERE id=$1",[r.id,lease]);return {...r,attempts:r.attempts+1,lease_id:lease};});
   if(!row)break;
   count++;
   await withTransaction(async tx=>{

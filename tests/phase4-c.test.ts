@@ -85,3 +85,24 @@ test('Phase4 C maintenance preserves the existing owner-auth private local mail 
  assert.deepEqual(JSON.parse(await readFile(path.join(process.env.PORTFOLIO_MAIL_SINK_DIRECTORY!,id+'.json'),'utf8')),payload);
  assert.equal((await pool.query('SELECT state FROM portfolio.email_outbox WHERE id=$1',[id])).rows[0].state,'accepted');
 });
+
+test('Booking fast delivery claims only its own event and never resends accepted or unknown mail',async()=>{
+ const a=await withTransaction(tx=>enqueueCommunication(tx,input(randomUUID())));
+ const b=await withTransaction(tx=>enqueueCommunication(tx,input(randomUUID())));
+ const sent:string[]=[];
+ const sender=async(_p:unknown,id:string)=>{sent.push(id);return {state:'accepted' as const,mode:'local' as const}};
+ await Promise.all([
+  drainCommunications({onlyId:b.id,limit:1,check:async()=>true,sender}),
+  drainCommunications({onlyId:b.id,limit:1,check:async()=>true,sender})
+ ]);
+ assert.deepEqual(sent,[b.id]);
+ assert.equal((await withTransaction(tx=>readCommunicationState(tx,a.id))).state,'queued');
+ assert.equal((await withTransaction(tx=>readCommunicationState(tx,b.id))).state,'accepted');
+ const uncertain=await withTransaction(tx=>enqueueCommunication(tx,input(randomUUID())));
+ let calls=0;
+ const unknown=async()=>{calls++;return {state:'unknown' as const,mode:'gmail' as const}};
+ await drainCommunications({onlyId:uncertain.id,limit:1,check:async()=>true,sender:unknown});
+ await drainCommunications({onlyId:uncertain.id,limit:1,check:async()=>true,sender:unknown});
+ assert.equal(calls,1);
+ await assert.rejects(drainCommunications({onlyId:'not-a-uuid',sender}));
+});
