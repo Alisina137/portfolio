@@ -32,3 +32,16 @@ Full local typecheck, real isolated restricted PostgreSQL regressions, build, HT
 - node --conditions=react-server --import tsx scripts/verify-phase4-cross-role.mjs verifies actual local queue, verified capacity, contact, owner counts and reviewed actions, private meeting, reply and cancellation across domains.
 - Phase 4 independent real database/owner integration and browser journeys demonstrate guest/owner boundaries, scope, booking races and data retention; CI exercises both locales/responsive viewports using synthetic local fixtures only.
 - Shared control hover and reduced-motion test, screenshot evidence, exact final GitHub main checks before handoff.
+
+### Hourly slot board amendment
+New requests use four Kabul start times, 08:00, 09:00, 10:00 and 11:00, each
+60 minutes, when the corresponding weekly or date-specific mode is enabled.
+The public board shows available, temporarily held and unavailable without
+identifying guests. The owner board distinguishes booked, pending and disabled
+and edits individual hours for each mode or date. The explicit schedule preset
+uses Mon/Sat online only and Thu/Fri both modes, sets a zero buffer and a daily
+limit of four in the draft. Review and MFA are still required to save it.
+Existing appointments and proposals retain their original 30-minute duration;
+migration 0019 permits both 30 and 60 minutes without rewriting records.
+A configured buffer still blocks adjacent starts. No production migration or
+schedule change is made by ordinary development; use Code 7 for release.

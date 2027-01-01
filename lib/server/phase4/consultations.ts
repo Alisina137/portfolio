@@ -7,13 +7,13 @@ import {configuredOrigin,runtimeEnvironment} from '../config';
 import {digest,randomToken,encrypt,decrypt} from '../auth/crypto';
 import {enqueueCommunication} from './communications';
 import {assertIntakeReady} from './intake-policy';
-import {policySchema,bookingRequestSchema,detailsSchema,meetingSchema,ownerActionSchema,guestActionSchema,slotInput,dateSchema,modeSchema,terminalStates,candidates,kabulDate,addDate,windowsFor,kabulInstant,pairedTime,ownerScope,type BookingPolicy,type BookingDTO,type BookingDetails,type BookingRequest,type MeetingMode,type BookingState,type OwnerBooking,type ProposalDTO,type OwnerAction,type GuestAction,type Slot,type SlotResult} from '../../shared/phase4/consultations';
+import {policySchema,bookingRequestSchema,detailsSchema,meetingSchema,ownerActionSchema,guestActionSchema,slotInput,dateSchema,modeSchema,terminalStates,candidates,kabulDate,addDate,windowsFor,kabulInstant,pairedTime,ownerScope,hourlyBlocks,type AdminSlotBoard,type SlotBlock,type BookingPolicy,type BookingDTO,type BookingDetails,type BookingRequest,type MeetingMode,type BookingState,type OwnerBooking,type ProposalDTO,type OwnerAction,type GuestAction,type Slot,type SlotResult} from '../../shared/phase4/consultations';
 import type {z} from 'zod';
 const hour=3600000,minute=60000;
 type Tx=PoolClient;
 type BookingRow={id:string;email_digest:string|null;private_cipher:string|null;meeting_cipher:string|null;locale:'en'|'fa';timezone:string;mode:MeetingMode;start_at:Date;end_at:Date;state:BookingState;version:number;availability_version:number;verified_at:Date|null;hold_expires:Date|null;confirmed_at:Date|null;created_at:Date;closed_at:Date|null;retention_due:Date|null};
 type ProposalRow={id:string;booking_id:string;actor:'guest'|'owner';start_at:Date;end_at:Date;expires_at:Date;state:string};
-type Reservation={booking_id:string;start_at:Date;block_end:Date;local_date:string};
+type Reservation={booking_id:string;start_at:Date;end_at:Date;block_end:Date;local_date:string;state:string};
 type Capability={booking_id:string;version:number;email_digest:string;expires_at:Date};
 const bad=()=>new AppError('INVALID_INPUT','consultations.invalid');
 const missing=()=>new AppError('NOT_FOUND','consultations.linkUnavailable');
@@ -70,22 +70,54 @@ const hash=(value:unknown)=>createHash('sha256').update(canonical(value)).digest
 export function availabilityScope(p:BookingPolicy){return 'consultation.availability:'+p.version+':'+hash(p)}
 export function bookingActionScope(id:string,action:Omit<OwnerAction,'proof'>|OwnerAction){const {proof:_,...rest}=action as OwnerAction;return ownerScope(id,action.action,action.version,'proposalId' in action?action.proposalId:undefined)+':'+hash(rest)}
 async function activeReservations(tx:Tx,from:string,to:string,now:Date){
- return (await tx.query<Reservation>("SELECT booking_id,start_at,block_end,local_date::text FROM portfolio.consultation_reservations WHERE local_date BETWEEN $1 AND $2 AND (state='confirmed' OR (state='held' AND expires_at>$3))",[from,to,now])).rows;
+ return (await tx.query<Reservation>("SELECT booking_id,start_at,end_at,block_end,state,local_date::text FROM portfolio.consultation_reservations WHERE local_date BETWEEN $1 AND $2 AND (state='confirmed' OR (state='held' AND expires_at>$3))",[from,to,now])).rows;
 }
 function available(slot:Slot,p:BookingPolicy,rows:Reservation[],ignoreId?:string){const active=rows.filter(r=>r.local_date===slot.kabulDate);const distinct=new Set(active.map(r=>r.booking_id).filter(id=>id!==ignoreId));
  if(distinct.size>=p.maxDaily)return false;
  const start=new Date(slot.start),end=new Date(new Date(slot.end).getTime()+p.bufferMin*minute);return !rows.some(r=>r.start_at<end&&r.block_end>start);
 }
-export async function slotsFor(mode:MeetingMode,date:string,days=7,ignoreId?:string){parse(modeSchema,mode);parse(dateSchema,date);if(!Number.isInteger(days)||days<1||days>14)throw bad();await checkDatabase();
- return withTransaction(async tx=>{const p=await readPolicy(tx),now=await dbNow(tx);const today=kabulDate(now),lastDate=addDate(today,p.horizonDays-1);let ready=true;try{await assertIntakeReady(tx)}catch{ready=false}
- if(!p.enabled||!ready||date>lastDate||addDate(date,days-1)<today)return {enabled:p.enabled&&ready,version:p.version,today,lastDate,slots:[]} satisfies SlotResult;
- const rows=await activeReservations(tx,addDate(date,-1),addDate(date,days),now);const slots:Slot[]=[];for(let i=0;i<days;i++)for(const s of candidates(p,addDate(date,i),mode,now))if(available(s,p,rows,ignoreId))slots.push(s);
- return {enabled:true,version:p.version,today,lastDate,slots};
+// Public callers receive only anonymous availability, never booking identities
+// or the difference between a confirmed booking and an owner-disabled hour.
+function boardBlocks(p:BookingPolicy,date:string,mode:MeetingMode,now:Date,rows:Reservation[],duration=60,includeClosed=false,ignoreId?:string):SlotBlock[]{
+ const today=kabulDate(now),last=addDate(today,p.horizonDays-1);
+ if(date<today||date>(includeClosed?addDate(today,89):last)||(!includeClosed&&!p.enabled))return [];
+ const windows=windowsFor(p,date);
+ if(!includeClosed&&!windows.length)return [];
+ const valid=new Set(candidates(p,date,mode,now,duration).map(s=>s.start));
+ const daily=new Set(rows.filter(r=>r.local_date===date).map(r=>r.booking_id)).size;
+ return hourlyBlocks(date,duration).map(s=>{
+  const start=new Date(s.start),end=new Date(s.end),blockEnd=new Date(end.getTime()+p.bufferMin*minute);
+  const overlaps=rows.filter(r=>r.start_at<blockEnd&&r.block_end>start);
+  const state=overlaps.some(r=>r.state==='confirmed'&&r.start_at<end&&r.end_at>start)?'booked':
+   overlaps.some(r=>r.state==='held'&&r.start_at<end&&r.end_at>start)?'pending':
+   !p.enabled||!windows.some(w=>w.modes.includes(mode)&&start>=kabulInstant(date,w.start)&&end<=kabulInstant(date,w.end))?'disabled':
+   !valid.has(s.start)||!available(s,p,rows,ignoreId)?'unavailable':'available';
+  return {...s,state};
  });
 }
-async function exactSlot(tx:Tx,p:BookingPolicy,input:{mode:MeetingMode;start:string;availabilityVersion:number},now:Date,id?:string){
+async function appointmentDuration(tx:Tx,id?:string){if(!id)return 60;const r=await booking(tx,id);const minutes=(r.end_at.getTime()-r.start_at.getTime())/minute;return minutes===30?30:60}
+export async function slotsFor(mode:MeetingMode,date:string,days=7,ignoreId?:string){parse(modeSchema,mode);parse(dateSchema,date);if(!Number.isInteger(days)||days<1||days>14)throw bad();await checkDatabase();
+ return withTransaction(async tx=>{const p=await readPolicy(tx),now=await dbNow(tx);const today=kabulDate(now),lastDate=addDate(today,p.horizonDays-1);let ready=true;try{await assertIntakeReady(tx)}catch{ready=false}
+  if(!p.enabled||!ready||date>lastDate||addDate(date,days-1)<today)return {enabled:p.enabled&&ready,version:p.version,today,lastDate,slots:[],blocks:[]} satisfies SlotResult;
+  const rows=await activeReservations(tx,addDate(date,-1),addDate(date,days),now);
+  const duration=await appointmentDuration(tx,ignoreId),blocks:SlotBlock[]=[];
+  for(let i=0;i<days;i++)blocks.push(...boardBlocks(p,addDate(date,i),mode,now,rows,duration,false,ignoreId));
+  const publicBlocks=blocks.map(b=>({...b,state:b.state==='booked'||b.state==='disabled'?'unavailable' as const:b.state}));
+  const slots=publicBlocks.filter(b=>b.state==='available').map(({start,end,kabulDate})=>({start,end,kabulDate}));
+  return {enabled:true,version:p.version,today,lastDate,slots,blocks:publicBlocks} satisfies SlotResult;
+ });
+}
+export async function adminSlotBoard(mode:MeetingMode,date:string):Promise<AdminSlotBoard>{
+ parse(modeSchema,mode);parse(dateSchema,date);await checkDatabase();
+ return withTransaction(async tx=>{const p=await readPolicy(tx),now=await dbNow(tx),today=kabulDate(now);
+  if(date<today||date>addDate(today,89))throw bad();
+  const rows=await activeReservations(tx,addDate(date,-1),addDate(date,1),now);
+  return {version:p.version,enabled:p.enabled,date,mode,blocks:boardBlocks(p,date,mode,now,rows,60,true)};
+ });
+}
+async function exactSlot(tx:Tx,p:BookingPolicy,input:{mode:MeetingMode;start:string;availabilityVersion:number},now:Date,id?:string,duration?:number){
  if(input.availabilityVersion!==p.version)throw changed();
- const start=new Date(input.start),date=kabulDate(start),iso=start.toISOString(),slot=candidates(p,date,input.mode,now).find(s=>s.start===iso);if(!slot)throw unavailable();
+ const start=new Date(input.start),date=kabulDate(start),iso=start.toISOString(),minutes=duration??await appointmentDuration(tx,id),slot=candidates(p,date,input.mode,now,minutes).find(s=>s.start===iso);if(!slot)throw unavailable();
  const rows=await activeReservations(tx,addDate(date,-1),addDate(date,1),now);if(!available(slot,p,rows,id))throw unavailable();return slot;
 }
 async function event(tx:Tx,r:BookingRow,action:string,actor:'guest'|'owner'|'system'){
@@ -163,7 +195,7 @@ async function reserve(tx:Tx,r:BookingRow,slot:Slot,p:BookingPolicy,deadline:Dat
 export async function verifyBooking(token:string){
  return inBooking(async tx=>{await expireConsultations(tx);const r=await cap(tx,'verify',token,true);if(r.state!=='unverified')throw missing();const now=await dbNow(tx),p=await readPolicy(tx);let slot:Slot|null=null;
  const daily=(await tx.query("SELECT count(*)::int n FROM portfolio.consultations WHERE email_digest=$1 AND verified_at>now()-interval '24 hours'",[r.email_digest])).rows[0].n;
- if(daily<3){try{slot=await exactSlot(tx,p,{mode:r.mode,start:r.start_at.toISOString(),availabilityVersion:r.availability_version},now)}catch(e){if(!(e instanceof AppError)||e.code!=='CONFLICT')throw e}}
+ if(daily<3){try{slot=await exactSlot(tx,p,{mode:r.mode,start:r.start_at.toISOString(),availabilityVersion:r.availability_version},now,undefined,(r.end_at.getTime()-r.start_at.getTime())/minute)}catch(e){if(!(e instanceof AppError)||e.code!=='CONFLICT')throw e}}
  const deadline=slot?holdDeadline(new Date(slot.start),now):null;
  if(slot&&deadline&&deadline>now){
   await reserve(tx,r,slot,p,deadline);await tx.query("UPDATE portfolio.consultations SET state='pending',verified_at=now(),hold_expires=$2,version=version+1,updated_at=now() WHERE id=$1",[r.id,deadline]);
