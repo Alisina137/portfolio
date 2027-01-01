@@ -32,7 +32,7 @@ export function SlotChooser({locale,mode,zone,setZone,selected,onSelect,path,loa
  useEffect(()=>{if(!week)return;let active=true;setLoading(true);setError(false);const run=load??((u:string)=>guestApi<SlotResult>(u));
   void run((path??'slots')+'?mode='+mode+'&date='+week+'&days=7').then(v=>{if(!active)return;setResult(v);onAvailability?.(v.enabled?'open':'closed');
    const first=v.slots.map(s=>s.kabulDate).sort()[0]??v.blocks[0]?.kabulDate;
-   if(date<v.today||date>v.lastDate||date<week||date>addDate(week,6)||(!v.blocks.some(s=>s.kabulDate===date)&&first))setDate(first??(week<v.today?v.today:week));
+   if(date<v.today||date>v.lastDate||date<week||date>addDate(week,6)||(!v.slots.some(s=>s.kabulDate===date)&&first))setDate(first??(week<v.today?v.today:week));
    if(selected&&(!v.enabled||!v.slots.some(s=>s.start===selected.start)))onSelect(null,v.version);
   }).catch(()=>{if(active){setError(true);onAvailability?.('error');onSelect(null,result?.version??0)}}).finally(()=>active&&setLoading(false));return()=>{active=false}
  },[week,mode,attempt,path,load,onAvailability]);
