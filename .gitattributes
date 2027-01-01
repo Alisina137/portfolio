@@ -1,0 +1,2 @@
+# Migration checksums use the reviewed LF source on every platform.
+migrations/*.sql text eol=lf
