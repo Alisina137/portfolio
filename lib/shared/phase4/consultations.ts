@@ -9,7 +9,7 @@ export const timeZoneSchema=z.string().trim().min(1).max(80).refine(s=>{try{new 
 export const weeklySchema=z.object({weekday:z.number().int().min(0).max(6),window:windowSchema}).strict();
 export const exceptionSchema=z.object({date:dateSchema,windows:z.array(windowSchema).max(24),reason:z.string().trim().max(300)}).strict();
 export const policySchema=z.object({version:z.number().int().min(0).max(2147483646),enabled:z.boolean(),horizonDays:z.number().int().min(1).max(90),noticeHours:z.number().int().min(2).max(168),bufferMin:z.number().int().min(0).max(120),maxDaily:z.number().int().min(1).max(20),weekly:z.array(weeklySchema).max(100),exceptions:z.array(exceptionSchema).max(366)}).strict().superRefine((v,ctx)=>{
- function validateWindows(list:Window[],path:(string|number)[]){const s=[...list].sort((a,b)=>a.start-b.start);for(let i=0;i<s.length;i++){if(s[i].end-s[i].start<30+v.bufferMin)ctx.addIssue({code:'custom',path,message:'Each window must fit 30 minutes and the configured buffer.'});if(i>0&&s[i-1].end>s[i].start)ctx.addIssue({code:'custom',path,message:'Windows must not overlap, even across meeting modes.'})}}
+ function validateWindows(list:Window[],path:(string|number)[]){const s=[...list].sort((a,b)=>a.start-b.start);for(let i=0;i<s.length;i++){if(s[i].end-s[i].start<60)ctx.addIssue({code:'custom',path,message:'Each window must fit a 60-minute consultation.'});if(i>0&&s[i-1].end>s[i].start)ctx.addIssue({code:'custom',path,message:'Windows must not overlap, even across meeting modes.'})}}
  for(let i=0;i<7;i++)validateWindows(v.weekly.filter(w=>w.weekday===i).map(w=>w.window),['weekly',i]);
  if(new Set(v.exceptions.map(e=>e.date)).size!==v.exceptions.length)ctx.addIssue({code:'custom',path:['exceptions'],message:'Each date may be overridden only once.'});
  for(const e of v.exceptions)validateWindows(e.windows,['exceptions',e.date]);
@@ -19,7 +19,12 @@ export type BookingPolicy=z.infer<typeof policySchema>;
 export type MeetingMode=z.infer<typeof modeSchema>;
 export type BookingState=typeof bookingStates[number];
 export type Slot={start:string;end:string;kabulDate:string};
-export type SlotResult={enabled:boolean;version:number;today:string;lastDate:string;slots:Slot[]};
+export const CONSULTATION_MINUTES=60;
+export const CONSULTATION_HOURS=[480,540,600,660] as const;
+export type SlotBlockState='available'|'pending'|'booked'|'disabled'|'unavailable';
+export type SlotBlock=Slot & {state:SlotBlockState};
+export type SlotResult={enabled:boolean;version:number;today:string;lastDate:string;slots:Slot[];blocks:SlotBlock[]};
+export type AdminSlotBoard={version:number;enabled:boolean;date:string;mode:MeetingMode;blocks:SlotBlock[]};
 export const budgetSchema=z.discriminatedUnion('kind',[z.object({kind:z.literal('undecided')}).strict(),z.object({kind:z.literal('estimate'),amount:z.number().positive().max(1e9),currency:z.enum(['AFN','USD','EUR','GBP','CAD','AUD','AED','PKR','INR'])}).strict()]);
 export const detailsSchema=z.object({name:z.string().trim().min(1).max(100),email:z.string().trim().toLowerCase().email().max(254),phone:z.string().trim().min(5).max(32).regex(/^[+\d() -]+$/).refine(s=>s.replace(/\D/g,'').length>=5),company:z.string().trim().min(1).max(120),purpose:z.string().trim().min(1).max(1500),budget:budgetSchema,timeline:z.enum(['undecided','asap','within_month','one_three_months','later']),context:z.object({kind:z.enum(['project','service']),id:z.uuid()}).strict().nullable()}).strict();
 export type BookingDetails=z.infer<typeof detailsSchema>;
@@ -56,9 +61,30 @@ export function kabulInstant(date:string,minute:number){const day=addDate(date,M
  return new Date(day+'T'+String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0')+':00+04:30');
 }
 export function windowsFor(policy:BookingPolicy,date:string){return policy.exceptions.find(e=>e.date===date)?.windows??policy.weekly.filter(w=>w.weekday===weekday(date)).map(w=>w.window)}
-export function candidates(policy:BookingPolicy,date:string,mode:MeetingMode,now=new Date()):Slot[]{if(!policy.enabled||date<kabulDate(now)||date>addDate(kabulDate(now),policy.horizonDays-1))return [];
- const result:Slot[]=[];for(const w of windowsFor(policy,date).filter(w=>w.modes.includes(mode)).sort((a,b)=>a.start-b.start)){
-  for(let m=w.start;m+30+policy.bufferMin<=w.end;m+=30+policy.bufferMin){const start=kabulInstant(date,m),end=new Date(start.getTime()+30*60000);if(start.getTime()>=now.getTime()+policy.noticeHours*3600000)result.push({start:start.toISOString(),end:end.toISOString(),kabulDate:date})}}
- return result;
+// Four hourly Kabul starts. The optional legacy duration preserves an existing
+// 30-minute appointment when it is rescheduled; new requests always last 60.
+export function hourlyBlocks(date:string,duration=CONSULTATION_MINUTES):Slot[]{
+ return CONSULTATION_HOURS.map(m=>{const start=kabulInstant(date,m);return {start:start.toISOString(),end:new Date(start.getTime()+duration*60000).toISOString(),kabulDate:date}});
+}
+export function candidates(policy:BookingPolicy,date:string,mode:MeetingMode,now=new Date(),duration=CONSULTATION_MINUTES):Slot[]{
+ if(!policy.enabled||date<kabulDate(now)||date>addDate(kabulDate(now),policy.horizonDays-1))return [];
+ const windows=windowsFor(policy,date).filter(w=>w.modes.includes(mode));
+ return hourlyBlocks(date,duration).filter(s=>windows.some(w=>new Date(s.start)>=kabulInstant(date,w.start)&&new Date(s.end)<=kabulInstant(date,w.end))&&new Date(s.start).getTime()>=now.getTime()+policy.noticeHours*3600000);
+}
+// Edit one hour for one mode without dropping other modes or nonstandard windows.
+export function setHourMode(windows:Window[],minute:number,mode:MeetingMode,enabled:boolean):Window[]{
+ const cuts=[...new Set([minute,minute+60,...windows.flatMap(w=>[w.start,w.end])])].sort((a,b)=>a-b),out:Window[]=[];
+ for(let i=0;i<cuts.length-1;i++){
+  const start=cuts[i],end=cuts[i+1];if(end<=start)continue;
+  const active=new Set(windows.filter(w=>w.start<=start&&w.end>=end).flatMap(w=>w.modes));
+  if(start>=minute&&end<=minute+60){if(enabled)active.add(mode);else active.delete(mode)}
+  const m=modes.filter(x=>active.has(x));if(!m.length)continue;
+  const last=out.at(-1);if(last&&last.end===start&&last.modes.join()===m.join())last.end=end;
+  else out.push({start,end,modes:[...m]});
+ }
+ return out;
+}
+export function hourModeEnabled(windows:Window[],minute:number,mode:MeetingMode){
+ return windows.some(w=>w.start<=minute&&w.end>=minute+60&&w.modes.includes(mode));
 }
 export function pairedTime(iso:string,timezone:string,locale:'en'|'fa'='en'){const f=(tz:string)=>new Intl.DateTimeFormat(locale==='fa'?'fa-AF':'en',{timeZone:tz,dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));return {local:f(timezone),kabul:f(KABUL)}}

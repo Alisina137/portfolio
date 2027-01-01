@@ -2,12 +2,12 @@ import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {getPool,withTransaction} from '../lib/server/db';
 import {decrypt} from '../lib/server/auth/crypto';
-import {addDate,kabulDate,pairedTime,candidates,policySchema,type BookingPolicy} from '../lib/shared/phase4/consultations';
-import {availabilityPolicy,saveAvailability,slotsFor,createBooking,verifyBooking,guestBooking,manageExchange,doOwnerAction,guestAction,ownerBooking,ownerBookings,expireConsultations,communicationStillCurrent,bookingActionScope} from '../lib/server/phase4/consultations';
+import {addDate,kabulDate,pairedTime,candidates,policySchema,setHourMode,hourModeEnabled,hourlyBlocks,type BookingPolicy} from '../lib/shared/phase4/consultations';
+import {availabilityPolicy,saveAvailability,slotsFor,adminSlotBoard,createBooking,verifyBooking,guestBooking,manageExchange,doOwnerAction,guestAction,ownerBooking,ownerBookings,expireConsultations,communicationStillCurrent,bookingActionScope} from '../lib/server/phase4/consultations';
 import * as adminRoute from '../app/api/admin/consultations/[[...path]]/route';
 import * as publicRoute from '../app/api/public/consultations/[[...path]]/route';
 const proof='x'.repeat(43);
-const win=(start=540,end=1080)=>({start,end,modes:['online','in_person'] as const});
+const win=(start=480,end=720)=>({start,end,modes:['online','in_person'] as const});
 function policy(version=0):BookingPolicy{return {version,enabled:true,horizonDays:30,noticeHours:24,bufferMin:15,maxDaily:3,weekly:Array.from({length:7},(_,weekday)=>({weekday,window:{...win(),modes:['online','in_person']}})),exceptions:[]}}
 async function queuedToken(id:string,purpose:string){const r=(await getPool().query("SELECT id,payload_cipher FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose=$2 ORDER BY created_at DESC LIMIT 1",[id,purpose])).rows[0];assert.ok(r);const d=JSON.parse(decrypt('communication:'+r.id,r.payload_cipher));return (d.text as string).match(/#([A-Za-z0-9_-]{43})/)![1]}
 async function bookingId(draftToken:string){const rows=await getPool().query("SELECT c.id FROM portfolio.consultations c ORDER BY created_at DESC,id DESC LIMIT 100");return rows.rows[0].id as string}
@@ -19,8 +19,8 @@ test('booking schedule closed by default, validated overlap and Kabul time/date,
  assert.equal(policySchema.safeParse({...policy(),weekly:[{weekday:1,window:{...win(),modes:['online']}},{weekday:1,window:{...win(600,700),modes:['in_person']}}]}).success,false);
  assert.equal(policySchema.safeParse({...policy(),exceptions:[{date,reason:'',windows:[]},{date,reason:'duplicate',windows:[]}]}).success,false);
  const saved=await saveAvailability(policy(empty.version));assert.equal(saved.policy.version,1);await assert.rejects(saveAvailability(policy(empty.version)),{code:'CONFLICT'});
- const a=await slotsFor('online',date,1),b=await slotsFor('in_person',date,1);assert.deepEqual(a.slots,b.slots);assert.ok(a.slots.length>5);
- assert.equal(a.slots[0].start,date+'T04:30:00.000Z');assert.equal(new Date(a.slots[1].start).getTime()-new Date(a.slots[0].start).getTime(),45*60000);
+ const a=await slotsFor('online',date,1),b=await slotsFor('in_person',date,1);assert.deepEqual(a.slots,b.slots);assert.equal(a.slots.length,4);assert.equal(a.blocks.length,4);assert.ok(a.blocks.every(b=>b.state==='available'));
+ assert.equal(a.slots[0].start,date+'T03:30:00.000Z');assert.equal(new Date(a.slots[1].start).getTime()-new Date(a.slots[0].start).getTime(),60*60000);
  assert.notEqual(pairedTime(a.slots[0].start,'America/Los_Angeles').local,pairedTime(a.slots[0].start,'America/Los_Angeles').kabul);
  assert.equal(candidates(saved.policy,addDate(date,95),'online',now).length,0);
 });
@@ -78,4 +78,37 @@ test('expired holds are reconciled before new reservations; guest and admin rout
  const anonymous=await adminRoute.GET(new Request(origin+'/api/admin/consultations'),ctx([]));assert.equal(anonymous.status,401);
  const guest=await publicRoute.GET(new Request(origin+'/api/public/consultations/manage'),ctx(['manage']));assert.equal(guest.status,404);assert.equal(guest.headers.get('Cache-Control')?.includes('no-store'),true);
  const cross=await publicRoute.POST(new Request(origin+'/api/public/consultations/link',{method:'POST',headers:{'origin':'https://attacker.invalid','content-type':'application/json'},body:'{}'}),ctx(['link']));assert.equal(cross.status,403);
+});
+
+test('hourly board separates available, pending, booked and disabled without exposing guests',async()=>{
+ const current=await availabilityPolicy(),date=addDate(kabulDate(new Date()),10);
+ const w={start:480,end:720,modes:['online','in_person'] as ('online'|'in_person')[]};
+ const windows=setHourMode([w],660,'online',false);
+ assert.equal(hourModeEnabled(windows,660,'online'),false);
+ assert.equal(hourModeEnabled(windows,660,'in_person'),true);
+ const saved=await saveAvailability({...current,enabled:true,bufferMin:0,maxDaily:4,
+  weekly:Array.from({length:7},(_,weekday)=>({weekday,window:w})),
+  exceptions:[{date,windows,reason:'Synthetic private reason'}]});
+ const initial=await slotsFor('online',date,1);
+ assert.equal(initial.slots.length,3);
+ assert.deepEqual(initial.blocks.map(b=>b.state),['available','available','available','unavailable']);
+ assert.equal(new Date(hourlyBlocks(date)[0].end).getTime()-new Date(hourlyBlocks(date)[0].start).getTime(),3600000);
+ async function request(index:number,email:string){
+  await createBooking({mode:'online',start:initial.slots[index].start,availabilityVersion:saved.policy.version,locale:'en',timezone:'Asia/Kabul',privacyAccepted:true,
+   details:{name:'Fixture',email,phone:'+93701234567',company:'Individual',purpose:'Synthetic hourly case',budget:{kind:'undecided'},timeline:'undecided',context:null}},email);
+  const id=(await getPool().query("SELECT id FROM portfolio.consultations WHERE state='unverified' ORDER BY created_at DESC,id DESC LIMIT 1")).rows[0].id;
+  return {id,result:await verifyBooking(await queuedToken(id,'booking_verify'))};
+ }
+ const pending=await request(0,'hourly-pending@test.invalid');assert.equal(pending.result.booking.state,'pending');
+ const confirmed=await request(1,'hourly-confirmed@test.invalid');const owner=await ownerBooking(confirmed.id);
+ await reviewAction(confirmed.id,{action:'approve',version:owner.version,confirmed:true,meeting:{instructions:'Synthetic instructions',link:''}});
+ const publicBoard=await slotsFor('online',date,1),admin=await adminSlotBoard('online',date);
+ assert.deepEqual(publicBoard.blocks.map(b=>b.state),['pending','unavailable','available','unavailable']);
+ assert.deepEqual(admin.blocks.map(b=>b.state),['pending','booked','available','disabled']);
+ assert.equal(publicBoard.slots.length,1);
+ assert.ok(!JSON.stringify(publicBoard).includes('Synthetic private reason'));
+ assert.ok(!JSON.stringify(publicBoard).includes(confirmed.id));
+ const ctx=(path:string[])=>({params:Promise.resolve({path})});
+ const denied=await adminRoute.GET(new Request(process.env.PORTFOLIO_APP_ORIGIN+'/api/admin/consultations/availability/board?date='+date+'&mode=online'),ctx(['availability','board']));
+ assert.equal(denied.status,401);
 });
