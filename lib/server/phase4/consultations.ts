@@ -52,7 +52,7 @@ export async function availabilityPolicy(){await checkDatabase();return withTran
 // A schedule change preserves exact existing held or confirmed intervals and reports conflicts.
 function allowsExisting(p:BookingPolicy,r:BookingRow){const date=kabulDate(r.start_at);return p.enabled&&windowsFor(p,date).some(w=>w.modes.includes(r.mode)&&r.start_at>=kabulInstant(date,w.start)&&r.end_at<=kabulInstant(date,w.end))}
 export async function saveAvailability(input:unknown,fresh?:(tx:Tx,scope:string,proof:string)=>Promise<unknown>,proof?:string){
- const p=parse(policySchema,input);await checkDatabase();return withTransaction(async tx=>{
+ const p=parse(policySchema,input);if(p.bufferMin!==0)throw bad();await checkDatabase();return withTransaction(async tx=>{
   if(fresh)await fresh(tx,availabilityScope(p),proof??'');await lockBookingCapacity(tx);
   const prior=await readPolicy(tx);if(prior.version!==p.version)throw changed();
   await tx.query("UPDATE portfolio.availability_policy SET version=version+1,enabled=$1,horizon_days=$2,notice_hours=$3,buffer_min=$4,max_daily=$5,updated_at=now() WHERE singleton",[p.enabled,p.horizonDays,p.noticeHours,p.bufferMin,p.maxDaily]);
@@ -74,7 +74,9 @@ async function activeReservations(tx:Tx,from:string,to:string,now:Date){
 }
 function available(slot:Slot,p:BookingPolicy,rows:Reservation[],ignoreId?:string){const active=rows.filter(r=>r.local_date===slot.kabulDate);const distinct=new Set(active.map(r=>r.booking_id).filter(id=>id!==ignoreId));
  if(distinct.size>=p.maxDaily)return false;
- const start=new Date(slot.start),end=new Date(new Date(slot.end).getTime()+p.bufferMin*minute);return !rows.some(r=>r.start_at<end&&r.block_end>start);
+ // Hourly slots are independent: touching endpoints do not overlap. Legacy block_end
+ // may include a former buffer; only the actual appointment interval counts.
+ const start=new Date(slot.start),end=new Date(slot.end);return !rows.some(r=>r.start_at<end&&r.end_at>start);
 }
 // Public callers receive only anonymous availability, never booking identities
 // or the difference between a confirmed booking and an owner-disabled hour.
@@ -86,8 +88,8 @@ function boardBlocks(p:BookingPolicy,date:string,mode:MeetingMode,now:Date,rows:
  const valid=new Set(candidates(p,date,mode,now,duration).map(s=>s.start));
  const daily=new Set(rows.filter(r=>r.local_date===date).map(r=>r.booking_id)).size;
  return hourlyBlocks(date,duration).map(s=>{
-  const start=new Date(s.start),end=new Date(s.end),blockEnd=new Date(end.getTime()+p.bufferMin*minute);
-  const overlaps=rows.filter(r=>r.start_at<blockEnd&&r.block_end>start);
+  const start=new Date(s.start),end=new Date(s.end);
+  const overlaps=rows.filter(r=>r.start_at<end&&r.end_at>start);
   const state=overlaps.some(r=>r.state==='confirmed'&&r.start_at<end&&r.end_at>start)?'booked':
    overlaps.some(r=>r.state==='held'&&r.start_at<end&&r.end_at>start)?'pending':
    !p.enabled||!windows.some(w=>w.modes.includes(mode)&&start>=kabulInstant(date,w.start)&&end<=kabulInstant(date,w.end))?'disabled':
@@ -189,8 +191,8 @@ export async function resendBooking(draft:string,source:string,newEmail?:string)
  });
 }
 function holdDeadline(start:Date,now:Date){return new Date(Math.min(now.getTime()+24*hour,start.getTime()-2*hour))}
-async function reserve(tx:Tx,r:BookingRow,slot:Slot,p:BookingPolicy,deadline:Date,proposalId?:string){
- await tx.query("INSERT INTO portfolio.consultation_reservations(booking_id,proposal_id,local_date,start_at,end_at,block_end,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,'held',$7)",[r.id,proposalId??null,slot.kabulDate,slot.start,slot.end,new Date(new Date(slot.end).getTime()+p.bufferMin*minute),deadline]);
+async function reserve(tx:Tx,r:BookingRow,slot:Slot,deadline:Date,proposalId?:string){
+ await tx.query("INSERT INTO portfolio.consultation_reservations(booking_id,proposal_id,local_date,start_at,end_at,block_end,state,expires_at) VALUES($1,$2,$3,$4,$5,$6,'held',$7)",[r.id,proposalId??null,slot.kabulDate,slot.start,slot.end,slot.end,deadline]);
 }
 /** Draft cookie only; never expose the address, link, or provider payload. */
 export async function bookingVerificationDelivery(draft:string){
@@ -233,7 +235,7 @@ export async function verifyBooking(token:string){
  if(daily<3){try{slot=await exactSlot(tx,p,{mode:r.mode,start:r.start_at.toISOString(),availabilityVersion:r.availability_version},now,undefined,(r.end_at.getTime()-r.start_at.getTime())/minute)}catch(e){if(!(e instanceof AppError)||e.code!=='CONFLICT')throw e}}
  const deadline=slot?holdDeadline(new Date(slot.start),now):null;
  if(slot&&deadline&&deadline>now){
-  await reserve(tx,r,slot,p,deadline);await tx.query("UPDATE portfolio.consultations SET state='pending',verified_at=now(),hold_expires=$2,version=version+1,updated_at=now() WHERE id=$1",[r.id,deadline]);
+  await reserve(tx,r,slot,deadline);await tx.query("UPDATE portfolio.consultations SET state='pending',verified_at=now(),hold_expires=$2,version=version+1,updated_at=now() WHERE id=$1",[r.id,deadline]);
  }else await tx.query("UPDATE portfolio.consultations SET state='conflict',verified_at=now(),closed_at=now(),retention_due=now()+interval '12 months',version=version+1,updated_at=now() WHERE id=$1",[r.id]);
  await revoke(tx,r.id);const current=await booking(tx,r.id);await event(tx,current,current.state,'guest');await statusMail(tx,current,now,current.state);
  return {booking:await dto(tx,current,now),grant:await freshGrant(tx,current,now)};
@@ -256,7 +258,7 @@ async function clearProposal(tx:Tx,r:BookingRow,p:ProposalRow,state:'declined'|'
 async function propose(tx:Tx,r:BookingRow,input:{start:string;availabilityVersion:number},actor:'owner'|'guest',now:Date){
  const p=await readPolicy(tx),slot=await exactSlot(tx,p,{...input,mode:r.mode},now,r.id),deadline=holdDeadline(new Date(Math.min(new Date(slot.start).getTime(),r.start_at.getTime())),now);if(deadline<=now)throw unavailable();
  const id=randomUUID();await tx.query("INSERT INTO portfolio.consultation_proposals(id,booking_id,actor,original_version,start_at,end_at,expires_at,state) VALUES($1,$2,$3,$4,$5,$6,$7,'held')",[id,r.id,actor,r.version,slot.start,slot.end,deadline]);
- await reserve(tx,r,slot,p,deadline,id);
+ await reserve(tx,r,slot,deadline,id);
 }
 async function swap(tx:Tx,r:BookingRow,p:ProposalRow,now:Date){
  if(p.expires_at<=now||r.start_at<=now)throw changed();

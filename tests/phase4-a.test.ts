@@ -8,7 +8,7 @@ import * as adminRoute from '../app/api/admin/consultations/[[...path]]/route';
 import * as publicRoute from '../app/api/public/consultations/[[...path]]/route';
 const proof='x'.repeat(43);
 const win=(start=480,end=720)=>({start,end,modes:['online','in_person'] as const});
-function policy(version=0):BookingPolicy{return {version,enabled:true,horizonDays:30,noticeHours:24,bufferMin:15,maxDaily:3,weekly:Array.from({length:7},(_,weekday)=>({weekday,window:{...win(),modes:['online','in_person']}})),exceptions:[]}}
+function policy(version=0):BookingPolicy{return {version,enabled:true,horizonDays:30,noticeHours:24,bufferMin:0,maxDaily:3,weekly:Array.from({length:7},(_,weekday)=>({weekday,window:{...win(),modes:['online','in_person']}})),exceptions:[]}}
 async function queuedToken(id:string,purpose:string){const r=(await getPool().query("SELECT id,payload_cipher FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose=$2 ORDER BY created_at DESC LIMIT 1",[id,purpose])).rows[0];assert.ok(r);const d=JSON.parse(decrypt('communication:'+r.id,r.payload_cipher));return (d.text as string).match(/#([A-Za-z0-9_-]{43})/)![1]}
 async function bookingId(draftToken:string){const rows=await getPool().query("SELECT c.id FROM portfolio.consultations c ORDER BY created_at DESC,id DESC LIMIT 100");return rows.rows[0].id as string}
 const fresh=(expected:string)=>async(_tx:unknown,scope:string,p:string)=>{assert.equal(scope,expected);assert.equal(p,proof)};
@@ -18,7 +18,7 @@ test('booking schedule closed by default, validated overlap and Kabul time/date,
  const now=new Date(),date=addDate(kabulDate(now),3);const empty=await availabilityPolicy();assert.equal(empty.enabled,false);assert.equal((await slotsFor('online',date)).slots.length,0);
  assert.equal(policySchema.safeParse({...policy(),weekly:[{weekday:1,window:{...win(),modes:['online']}},{weekday:1,window:{...win(600,700),modes:['in_person']}}]}).success,false);
  assert.equal(policySchema.safeParse({...policy(),exceptions:[{date,reason:'',windows:[]},{date,reason:'duplicate',windows:[]}]}).success,false);
- const saved=await saveAvailability(policy(empty.version));assert.equal(saved.policy.version,1);await assert.rejects(saveAvailability(policy(empty.version)),{code:'CONFLICT'});
+ const saved=await saveAvailability(policy(empty.version));assert.equal(saved.policy.version,empty.version+1);await assert.rejects(saveAvailability(policy(empty.version)),{code:'CONFLICT'});
  const a=await slotsFor('online',date,1),b=await slotsFor('in_person',date,1);assert.deepEqual(a.slots,b.slots);assert.equal(a.slots.length,4);assert.equal(a.blocks.length,4);assert.ok(a.blocks.every(b=>b.state==='available'));
  assert.equal(a.slots[0].start,date+'T03:30:00.000Z');assert.equal(new Date(a.slots[1].start).getTime()-new Date(a.slots[0].start).getTime(),60*60000);
  assert.notEqual(pairedTime(a.slots[0].start,'America/Los_Angeles').local,pairedTime(a.slots[0].start,'America/Los_Angeles').kabul);
@@ -130,3 +130,37 @@ test('verified email has one active request; a decline remains until explicitly 
  const again=await make(3),fresh=await verifyBooking(await queuedTokenForDelivery(again.deliveryId!));assert.notEqual(fresh.booking.id,a.booking.id);assert.equal(fresh.booking.state,'pending');
 });
 async function queuedTokenForDelivery(id:string){const r=(await getPool().query('SELECT payload_cipher FROM portfolio.communication_outbox WHERE id=$1',[id])).rows[0];assert.ok(r);const p=JSON.parse(decrypt('communication:'+id,r.payload_cipher));return (p.text as string).match(/#([A-Za-z0-9_-]{43})/)![1]}
+
+test('only the selected hour is blocked, including legacy buffered reservations',async()=>{
+ const current=await availabilityPolicy();
+ const saved=await saveAvailability({...current,enabled:true,bufferMin:0,maxDaily:4,
+  weekly:Array.from({length:7},(_,weekday)=>({weekday,window:{start:480,end:720,modes:['online','in_person'] as ('online'|'in_person')[]}})),exceptions:[]});
+ const pool=getPool();
+ for(const index of [0,2,3]){
+  const date=addDate(kabulDate(new Date()),20+index);
+  const initial=await slotsFor('online',date,1);
+  assert.equal(initial.slots.length,4);
+  const start=initial.slots[index].start;
+  const email='adjacent-'+index+'@test.invalid';
+  const created=await createBooking({mode:'online',start,availabilityVersion:saved.policy.version,locale:'en',timezone:'Asia/Kabul',privacyAccepted:true,
+   details:{name:'Fixture',email,phone:'+93701234567',company:'Individual',purpose:'Synthetic adjacency test',budget:{kind:'undecided'},timeline:'undecided',context:null}},email);
+  const result=await verifyBooking(await queuedTokenForDelivery(created.deliveryId!));
+  assert.equal(result.booking.state,'pending');
+  // Simulate a pre-migration reservation whose stored block_end includes a buffer.
+  await pool.query("UPDATE portfolio.consultation_reservations SET block_end=end_at+interval '15 minutes' WHERE booking_id=$1",[result.booking.id]);
+  const expected:string[]=Array.from({length:4},(_,i)=>i===index?'pending':'available');
+  assert.deepEqual((await adminSlotBoard('online',date)).blocks.map(b=>b.state),expected);
+  assert.deepEqual((await slotsFor('in_person',date,1)).blocks.map(b=>b.state),expected);
+  const owner=await ownerBooking(result.booking.id);
+  await reviewAction(result.booking.id,{action:'approve',version:owner.version,confirmed:true,meeting:{instructions:'Synthetic',link:''}});
+  expected[index]='booked';
+  assert.deepEqual((await adminSlotBoard('online',date)).blocks.map(b=>b.state),expected);
+  const neighbor=initial.slots[index===0?1:index-1];
+  const next=await createBooking({mode:'in_person',start:neighbor.start,availabilityVersion:saved.policy.version,locale:'en',timezone:'Asia/Kabul',privacyAccepted:true,
+   details:{name:'Neighbor',email:'neighbor-'+index+'@test.invalid',phone:'+93701234567',company:'Individual',purpose:'Synthetic adjacent booking',budget:{kind:'undecided'},timeline:'undecided',context:null}},'neighbor-'+index);
+  assert.equal((await verifyBooking(await queuedTokenForDelivery(next.deliveryId!))).booking.state,'pending');
+  const duplicateEmail='duplicate-'+index+'@test.invalid';
+  await assert.rejects(createBooking({mode:'online',start,availabilityVersion:saved.policy.version,locale:'en',timezone:'Asia/Kabul',privacyAccepted:true,
+   details:{name:'Duplicate',email:duplicateEmail,phone:'+93701234567',company:'Individual',purpose:'Synthetic duplicate',budget:{kind:'undecided'},timeline:'undecided',context:null}},duplicateEmail),{code:'CONFLICT'});
+ }
+});
