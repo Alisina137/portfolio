@@ -81,6 +81,7 @@ jobs:
             local failed=0
             run_suite verify-phase5-ui-dev || failed=1
             run_suite browser-auth || failed=1
+            run_suite verify-owner-settings-browser || failed=1
             run_suite verify-editorial-browser || failed=1
             run_suite verify-phase3-b-browser || failed=1
             run_suite verify-phase4-b-browser || failed=1
