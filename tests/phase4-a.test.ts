@@ -50,7 +50,7 @@ test('20 real simultaneous same-slot verifications: one bounded hold, no pre-ver
  const confirmed=await reviewAction(id,req);assert.equal(confirmed.state,'confirmed');assert.ok(confirmed.meeting);
  await assert.rejects(reviewAction(id,req),{code:'CONFLICT'});
  await assert.rejects(reviewAction(id,{action:'no_show',version:confirmed.version,confirmed:true}),{code:'CONFLICT'});
- await assert.rejects(guestBooking(winner.grant),{code:'NOT_FOUND'});
+ assert.equal((await guestBooking(winner.grant)).state,'confirmed');
  const managed=await manageExchange(await queuedToken(id,'booking_status'));assert.equal(managed.booking.meeting?.instructions,'Private joining instructions');
  const second=(await slotsFor(confirmed.mode,date,1,id)).slots.find(s=>s.start!==first.start)!;
  const proposed=await guestAction(managed.grant,{action:'request_change',version:managed.booking.version,start:second.start,availabilityVersion:slot.version,confirmed:true});assert.equal(proposed.booking.start,first.start);assert.equal(proposed.booking.proposal?.start,second.start);
@@ -112,3 +112,21 @@ test('hourly board separates available, pending, booked and disabled without exp
  const denied=await adminRoute.GET(new Request(process.env.PORTFOLIO_APP_ORIGIN+'/api/admin/consultations/availability/board?date='+date+'&mode=online'),ctx(['availability','board']));
  assert.equal(denied.status,401);
 });
+
+test('verified email has one active request; a decline remains until explicitly acknowledged',async()=>{
+ const p=await availabilityPolicy();if(!p.enabled)await saveAvailability({...p,enabled:true});
+ const date=addDate(kabulDate(new Date()),14),slots=await slotsFor('online',date,1);
+ const email='one-active-'+Date.now()+'@test.invalid';
+ const make=(i:number)=>createBooking({mode:'online',start:slots.slots[i].start,availabilityVersion:slots.version,locale:'en',timezone:'Asia/Kabul',privacyAccepted:true,
+  details:{name:'Synthetic guest',email,phone:'+93701234567',company:'Individual',purpose:'Synthetic request',budget:{kind:'undecided'},timeline:'undecided',context:null}},'one-active-source-'+i);
+ const first=await make(0),second=await make(1);
+ const a=await verifyBooking(await queuedTokenForDelivery(first.deliveryId!)),b=await verifyBooking(await queuedTokenForDelivery(second.deliveryId!));
+ assert.equal(a.booking.state,'pending');assert.equal(b.booking.id,a.booking.id);
+ assert.equal((await getPool().query("SELECT count(*)::int n FROM portfolio.consultation_reservations WHERE booking_id=$1 AND state='held'",[a.booking.id])).rows[0].n,1);
+ const declined=await reviewAction(a.booking.id,{action:'decline',version:a.booking.version,confirmed:true});
+ const visible=await guestBooking(a.grant);assert.equal(visible.state,'declined');assert.equal(visible.needsAcknowledgement,true);
+ const third=await make(2),blocked=await verifyBooking(await queuedTokenForDelivery(third.deliveryId!));assert.equal(blocked.booking.id,a.booking.id);assert.equal(blocked.booking.needsAcknowledgement,true);
+ const ack=await guestAction(blocked.grant,{action:'acknowledge_decline',version:declined.version,confirmed:true});assert.equal(ack.booking.needsAcknowledgement,false);
+ const again=await make(3),fresh=await verifyBooking(await queuedTokenForDelivery(again.deliveryId!));assert.notEqual(fresh.booking.id,a.booking.id);assert.equal(fresh.booking.state,'pending');
+});
+async function queuedTokenForDelivery(id:string){const r=(await getPool().query('SELECT payload_cipher FROM portfolio.communication_outbox WHERE id=$1',[id])).rows[0];assert.ok(r);const p=JSON.parse(decrypt('communication:'+id,r.payload_cipher));return (p.text as string).match(/#([A-Za-z0-9_-]{43})/)![1]}

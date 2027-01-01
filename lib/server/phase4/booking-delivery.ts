@@ -25,3 +25,14 @@ export function scheduleBookingVerification(id:string|undefined){
   }
  });
 }
+
+/** Owner decisions and secure management links should not wait for the next cron.
+ * Only due, current status/manage events for this exact booking are considered. */
+export function scheduleBookingUpdates(bookingId:string){
+ after(async()=>{
+  try{
+   const rows=(await getPool().query<{id:string}>("SELECT id FROM portfolio.communication_outbox WHERE record_id=$1 AND purpose IN ('booking_status','booking_manage') AND state='queued' AND due_at<=now() ORDER BY created_at DESC LIMIT 5",[bookingId])).rows;
+   for(const row of rows)await drainCommunications({onlyId:row.id,limit:1,check:communicationStillCurrent});
+  }catch{console.error('[booking-delivery] Deferred status attempt failed; durable outbox retained.');}
+ });
+}

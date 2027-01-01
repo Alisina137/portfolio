@@ -33,7 +33,7 @@ async function resolveRelated(tx:PoolClient,related:{kind:'project'|'service';id
 }
 function verificationMessage(locale:Locale,token:string){const link=configuredOrigin()+'/'+locale+'/contact/verify#token='+token;
  return locale==='fa'?{subject:'تأیید پیام شما',text:'برای تأیید ایمیل و ارسال پیام به صندوق خصوصی مالک، این لینک را باز کنید و تأیید پیام را انتخاب کنید. اگر این درخواست از شما نیست، نادیده بگیرید.\n'+link}:{subject:'Verify your contact message',text:'Open this link and explicitly verify your email before the message appears in the private owner inbox. Ignore this message if you did not request it.\n'+link};}
-export async function submitContact(input:unknown){await requireGuestIntake();const v=parse(contactSubmissionSchema,input);
+export async function submitContact(input:unknown,includeDeliveryId=false){await requireGuestIntake();const v=parse(contactSubmissionSchema,input);
  // Honeypot intentionally returns the identical neutral response and writes nothing.
  if(v.website)return {pending:true};
  await checkDatabase();return withTransaction(async tx=>{
@@ -42,7 +42,11 @@ export async function submitContact(input:unknown){await requireGuestIntake();co
   if(old?.verified_at)return {pending:true};
   const related=await resolveRelated(tx,v.related,v.locale),payload={name:v.name,email:v.email,subject:v.subject,message:v.message,related};
   const payloadHash=digest('contact-payload',JSON.stringify({locale:v.locale,...payload}));
-  if(old&&old.payload_digest===payloadHash&&!v.resend&&old.expires_at>new Date())return {pending:true};
+  if(old&&old.payload_digest===payloadHash&&!v.resend&&old.expires_at>new Date()){
+   if(!includeDeliveryId)return {pending:true};
+   const mail=(await tx.query("SELECT id FROM portfolio.communication_outbox WHERE record_id=$1 AND record_version=$2 AND purpose='contact_verify' AND state='queued' ORDER BY created_at DESC LIMIT 1",[old.id,old.version])).rows[0];
+   return {pending:true,deliveryId:mail?.id as string|undefined};
+  }
   if(old&&old.payload_digest===payloadHash&&old.last_verification_at.getTime()>Date.now()-60_000)throw new AppError('RATE_LIMITED','contact.cooldown',{retryAfter:60});
   await throttle(tx,'global',150,60);await throttle(tx,'email:'+emailHash,5,60);await throttle(tx,'client:'+key,8,60);
   const id=old?.id??randomUUID(),version=old?old.version+1:1,expires=new Date(Date.now()+24*60*60*1000);
@@ -50,9 +54,15 @@ export async function submitContact(input:unknown){await requireGuestIntake();co
   if(old){await tx.query(`UPDATE portfolio.contact_submissions SET email_digest=$3,payload_digest=$4,payload_cipher=$5,search_terms=$6,locale=$7,version=$8,expires_at=$9,last_verification_at=now(),updated_at=now() WHERE id=$1 AND client_digest=$2 AND verified_at IS NULL`,fields);await tx.query('UPDATE portfolio.contact_capabilities SET revoked_at=now() WHERE contact_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL',[id]);}
   else await tx.query(`INSERT INTO portfolio.contact_submissions(id,client_digest,email_digest,payload_digest,payload_cipher,search_terms,locale,version,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,fields);
   const token=randomToken();await tx.query(`INSERT INTO portfolio.contact_capabilities(digest,contact_id,purpose,contact_version,expires_at) VALUES($1,$2,'contact_verify',$3,$4)`,[digest('contact-verification',token),id,version,expires]);
-  const mail=verificationMessage(v.locale,token);await enqueueCommunication(tx,{key:'contact_verify:'+id+':'+version,purpose:'contact_verify',recipient:v.email,locale:v.locale,...mail,recordId:id,recordVersion:version,expiresAt:expires});
-  return {pending:true};
+  const mail=verificationMessage(v.locale,token);const outbound=await enqueueCommunication(tx,{key:'contact_verify:'+id+':'+version,purpose:'contact_verify',recipient:v.email,locale:v.locale,...mail,recordId:id,recordVersion:version,expiresAt:expires});
+  return includeDeliveryId?{pending:true,deliveryId:outbound.id}:{pending:true};
  });
+}
+export async function contactVerificationStatus(input:unknown){
+ const {clientKey}=parse(z.object({clientKey:z.uuid()}).strict(),input);await checkDatabase();
+ const row=(await getPool().query("SELECT o.state,o.expires_at FROM portfolio.contact_submissions c JOIN portfolio.communication_outbox o ON o.record_id=c.id AND o.record_version=c.version AND o.purpose='contact_verify' WHERE c.client_digest=$1 ORDER BY o.created_at DESC LIMIT 1",[digest('contact-client',clientKey)])).rows[0];
+ if(!row)return {state:'queued' as const};
+ return {state:row.state==='queued'&&row.expires_at&&+row.expires_at<=Date.now()?'expired' as const:row.state as 'queued'|'accepted'|'failed'|'unknown'};
 }
 export async function verifyContact(input:unknown){const {token}=parse(contactVerifySchema,input);await checkDatabase();return withTransaction(async tx=>{
  const hashed=digest('contact-verification',token);const cap=(await tx.query<{contact_id:string;contact_version:number;expires_at:Date;consumed_at:Date|null;revoked_at:Date|null}>(`SELECT contact_id,contact_version,expires_at,consumed_at,revoked_at FROM portfolio.contact_capabilities WHERE digest=$1 AND purpose='contact_verify'`,[hashed])).rows[0];if(!cap||cap.revoked_at||cap.expires_at<=new Date())throw invalidLink();

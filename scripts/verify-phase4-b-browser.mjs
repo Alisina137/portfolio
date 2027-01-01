@@ -23,7 +23,15 @@ try{
  let ready=false;for(let attempt=0;attempt<80;attempt++){try{if((await fetch(origin+'/api/health')).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,500))}assert.ok(ready);
  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']}:{} )});
  const owner=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}),guest=await browser.newContext({viewport:{width:390,height:844}});const page=await owner.newPage(),publicPage=await guest.newPage(),errors=[];for(const p of [page,publicPage]){p.setDefaultTimeout(60000);p.on('pageerror',e=>errors.push(e.message));}
- await publicPage.goto(origin+'/en#contact',{waitUntil:'networkidle'});const form=publicPage.locator('.contact-form-panel');await form.getByRole('heading',{name:'Send a message'}).waitFor();
+ await publicPage.goto(origin+'/en#contact',{waitUntil:'networkidle'});const form=publicPage.locator('.contact-form-panel');await form.getByRole('heading',{name:'Message on WhatsApp'}).waitFor();
+ const projectContact=publicPage.locator('.public-service-footer').getByRole('link',{name:'Contact on WhatsApp'});
+ assert.equal(new URL(await projectContact.getAttribute('href')).pathname,'/93775668812');
+ await guest.route('https://wa.me/**',route=>route.fulfill({status:200,contentType:'text/plain',body:'Synthetic WhatsApp destination'}));
+ assert.equal(await form.getByLabel('Email address').count(),0);
+ await form.getByRole('button',{name:'Open WhatsApp'}).click();await publicPage.waitForFunction(()=>document.activeElement?.getAttribute('name')==='name');
+ await form.getByLabel('Your name').fill('Synthetic contact sender');await form.getByLabel('Subject').fill('Synthetic contact browser question');await form.getByLabel('Message',{exact:false}).fill('A private synthetic message for automated browser verification.');
+ const whatsappPage=guest.waitForEvent('page');await form.getByRole('button',{name:'Open WhatsApp'}).click();const whatsapp=await whatsappPage;await whatsapp.waitForLoadState();assert.equal(new URL(whatsapp.url()).pathname,'/93775668812');assert.match(new URL(whatsapp.url()).searchParams.get('text'),/Synthetic contact sender/);await whatsapp.close();
+ await publicPage.goto(origin+'/en/contact',{waitUntil:'networkidle'});await form.getByRole('heading',{name:'Send a message'}).waitFor();
  await form.getByRole('button',{name:'Send message'}).click();await publicPage.waitForFunction(()=>document.activeElement?.getAttribute('name')==='name');
  await form.getByLabel('Your name').fill('Synthetic contact sender');await form.getByLabel('Email address').fill('browser-message@test.invalid');await form.getByLabel('Subject').fill('Synthetic contact browser question');await form.getByLabel('Message',{exact:false}).fill('A private synthetic message for automated browser verification.');
  await form.getByRole('button',{name:'Send message'}).click();await form.getByRole('heading',{name:'Local test verification queued'}).waitFor();
@@ -53,7 +61,7 @@ try{
  const restored=(await (await page.request.get(origin+'/api/admin/messages/'+out.record_id)).json()).data;assert.equal(restored.closedAt,result.closedAt);
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'message width '+width)}
  await page.screenshot({path:'card-layout-evidence/phase4-owner-message.png',fullPage:true});await page.getByRole('button',{name:/Back to messages/}).click();await page.waitForURL(origin+'/admin/messages');assert.equal(await page.getByLabel('Search messages').inputValue(),'Synthetic contact browser question');
- await publicPage.goto(origin+'/fa#contact',{waitUntil:'networkidle'});await publicPage.getByRole('heading',{name:'ارسال پیام'}).waitFor();assert.equal(await publicPage.locator('html').getAttribute('dir'),'rtl');assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await publicPage.goto(origin+'/fa/contact',{waitUntil:'networkidle'});await publicPage.getByRole('heading',{name:'ارسال پیام'}).waitFor();assert.equal(await publicPage.locator('html').getAttribute('dir'),'rtl');assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  assert.deepEqual(errors,[]);await owner.close();await guest.close();
  console.log('Phase 4 B actual guest verification, local mail sink, authenticated inbox, exact MFA-reviewed reply, accepted status, archive/restore and EN/FA browser journey passed.');
 }finally{await browser?.close();await pool?.end();child.kill('SIGTERM');await new Promise(r=>{const timer=setTimeout(r,3000);child.once('exit',()=>{clearTimeout(timer);r()})});await db.stop();if(path.basename(db.directory).startsWith('test-')&&path.dirname(db.directory)===path.join(root,'.portfolio-dev'))await rm(db.directory,{recursive:true,force:true})}
