@@ -1,5 +1,5 @@
 import {readFile,readdir} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
+import {migrationSource, migrationDigest, matchesLocalMigrationDigest} from './migration-source.mjs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import pg from 'pg';
@@ -36,9 +36,9 @@ async function applyLedger(client,kind){
   await client.query('REVOKE ALL PRIVILEGES ON portfolio.schema_migrations FROM portfolio_runtime');
   const entries=(await readdir(path.join(ROOT,'migrations'))).filter(n=>/^\d{4}_[a-z0-9_]+\.sql$/.test(n)).sort();
   const existing=new Map((await client.query('SELECT filename,sha256 FROM portfolio.schema_migrations')).rows.map(r=>[r.filename,r.sha256]));
-  if(kind==='production'){for(const [name,digest] of existing){if(!entries.includes(name)||createHash('sha256').update(await readFile(path.join(ROOT,'migrations',name),'utf8')).digest('hex')!==digest)throw Error('Production migration ledger differs from reviewed source.');}}
+  if(kind==='production'){for(const [name,digest] of existing){if(!entries.includes(name)||migrationDigest(await readFile(path.join(ROOT,'migrations',name),'utf8'))!==digest)throw Error('Production migration ledger differs from reviewed source.');}}
   for(const name of entries){
-   const source=await readFile(path.join(ROOT,'migrations',name),'utf8');const digest=createHash('sha256').update(source).digest('hex');
+   const raw=await readFile(path.join(ROOT,'migrations',name),'utf8');const source=migrationSource(raw);const digest=migrationDigest(source);
    if(existing.has(name)){if(existing.get(name)!==digest)throw new Error('Migration hash mismatch: '+name+'; preserve history and add a new migration.');continue;}
    await client.query('BEGIN');
    try{await client.query(source);
