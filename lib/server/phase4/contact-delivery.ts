@@ -1,5 +1,5 @@
 import 'server-only';
-import {after} from 'next/server';
+import {deferCommunication} from './deferred';
 import {drainCommunications} from './communications';
 import {contactCommunicationStillCurrent} from './contacts';
 import {getPool} from '../db';
@@ -8,7 +8,7 @@ import {getPool} from '../db';
  * remain fenced for review; the scheduled durable worker remains a fallback. */
 export function scheduleContactVerification(id:string|undefined){
  if(!id)return;
- after(async()=>{
+ deferCommunication(async()=>{
   try{
    for(const delay of [0,6000,16000]){
     if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
